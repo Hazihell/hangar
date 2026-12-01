@@ -13,7 +13,7 @@ Run the change in the real app and record where: browser, simulator or device, a
 
 ### 2. Review
 
-Run the `code-review` skill. You started this, so supply what it would ask the user for:
+Start a fresh reviewer sub-agent that reads the change against the fixed point, and give it:
 
 - **Fixed point**: the commit your work started from. Uncommitted work is part of the change: have the reviewers read the working tree against that commit.
 - **Spec**: the tracker issue if there is one; otherwise what the user asked for and agreed to in this conversation, quoted word for word.
