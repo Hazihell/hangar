@@ -8,7 +8,7 @@ The repo is cloned to `~/.agents` on each machine, because Codex and the skills 
 | --- | --- | --- |
 | `AGENTS.md` | The rules every agent reads, whatever the project: before/after evidence for each change | `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` both link to it |
 | `skills/` | All skills, mine and installed ones; `.skill-lock.json` records where installed ones came from | `~/.claude/skills` links here; Codex reads `~/.agents/skills` directly |
-| `pstack/` | [pstack](https://github.com/cursor/plugins/tree/main/pstack), agent workflow skills vendored from upstream with `git subtree` and edited in place | `bin/pstack-sync` pulls newer upstream versions |
+| `pstack/` | [pstack](https://github.com/cursor/plugins/tree/main/pstack), agent workflow skills vendored from upstream with `git subtree` and edited in place | Its entry skills (`poteto-mode`, `interrogate`, `how`, `ketchup`, `create-verification-skill`, `maintain-verification-skill`) are linked into `skills/`; they reach the rest by path. `bin/pstack-sync` pulls newer upstream versions |
 | `claude/` | Claude Code settings, status line, hooks, sub-agent definitions | Linked into `~/.claude`, except `settings.json`, which is copied |
 | `dashboard/` | Dashboard server, page and Mac reporter | Linux user service; launchd reporter on the Mac |
 | `bin/hangar` | The command below | Linked to `~/.local/bin/hangar` |
