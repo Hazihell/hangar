@@ -2,16 +2,15 @@
 
 Mock at **system boundaries** only:
 
-- External APIs (payment, email, etc.)
-- Databases (sometimes - prefer test DB)
+- External APIs (payment, email, etc.), or in a UI the network: fake the requests, or the SDK-style API module that wraps them
 - Time/randomness
 - File system (sometimes)
 
 Don't mock:
 
-- Your own classes/modules
+- Your own classes/modules (the SDK-style API module that wraps the network counts as the boundary above)
 - Internal collaborators
-- Anything you control
+- Anything you control, including your own database: run a real test database
 
 ## Designing for Mockability
 

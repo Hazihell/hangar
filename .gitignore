@@ -20,3 +20,5 @@ dashboard/web/node_modules/
 dashboard/web/dist/
 dashboard/web/dist.old/
 dashboard/web/.dist-*/
+# Python bytecode
+__pycache__/

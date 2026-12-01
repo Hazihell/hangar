@@ -1,0 +1,14 @@
+{
+  "name": "capture-skill",
+  "version": "1.0.0",
+  "description": "Scripted screenshots and PDFs through one persistent headless Chromium.",
+  "private": true,
+  "type": "module",
+  "bin": { "cap": "scripts/cap" },
+  "scripts": {
+    "postinstall": "playwright-core install chromium-headless-shell"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0"
+  }
+}

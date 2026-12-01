@@ -52,7 +52,7 @@ One short block per beat, about 140 words per minute, written as instructions to
 python3 <skill-dir>/scripts/render_video.py tutorial-videos/<slug> --out tutorial-videos/<slug>/out
 ```
 
-It voices every line, renders the video and saves one screenshot per beat. The bundled 35-second example rendered in about 33 seconds on a laptop; the voice is cached, so re-renders skip that step for unchanged lines. Add `--keep` to keep the HyperFrames project in `<src>/build/video/` (open it with `npx hyperframes preview` to inspect it). Exit code `0` means rendered, `1` means something failed (the JSON report says what).
+It voices every line, renders the video, saves one screenshot per beat and writes `timeline.json` (each beat's start, duration and narration, for chapters and transcripts). The bundled 35-second example rendered in about 33 seconds on a laptop; the voice is cached, so re-renders skip that step for unchanged lines. Add `--keep` to keep the HyperFrames project in `<src>/build/video/` (open it with `npx hyperframes preview` to inspect it). Exit code `0` means rendered, `1` means something failed (the JSON report says what).
 
 ## 6. Check
 

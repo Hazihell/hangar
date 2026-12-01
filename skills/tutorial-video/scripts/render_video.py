@@ -127,7 +127,9 @@ def geometry(board):
 
 
 CANVAS_CSS = """
-* { margin: 0; padding: 0; box-sizing: border-box; }
+/* Layered, so it ranks below every app style: unlayered, it would beat the
+   layered utilities of a Tailwind v4 app and strip all its spacing. */
+@layer fv-reset { * { margin: 0; padding: 0; box-sizing: border-box; } }
 html, body { width: 1920px; height: 1080px; overflow: hidden; background: #f3f4f6; }
 #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: "Inter", sans-serif; }
 .bg { position: absolute; inset: 0; }
@@ -360,8 +362,10 @@ def main():
     shots = stills(mp4, beats, geo, args.out / "screenshots")
     if not args.keep:
         shutil.rmtree(proj, ignore_errors=True)
+    timeline = [{"id": b["id"], "start": b["start"], "duration": b["dur"], "narration": b["text"]} for b in beats]
+    (args.out / "timeline.json").write_text(json.dumps({"seconds": total, "beats": timeline}, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps({"ok": True, "voice": board.get("voice", "am_michael"), "file": str(mp4), "seconds": total,
-                      "render_seconds": seconds, "screenshots": shots}, indent=2))
+                      "render_seconds": seconds, "screenshots": shots, "timeline": str(args.out / "timeline.json")}, indent=2))
 
 
 if __name__ == "__main__":

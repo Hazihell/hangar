@@ -1,0 +1,347 @@
+#!/usr/bin/env node
+// cap: scripted screenshots and PDFs through one long-running headless Chromium.
+// The first command starts a background daemon (a persistent browser context: cookies and
+// storage survive between calls); later commands talk to it over 127.0.0.1 with a token.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const SELF = fileURLToPath(import.meta.url);
+const HOME = os.homedir();
+const DIR = process.env.CAP_HOME || path.join(HOME, '.cache', 'hangar', 'capture');
+const IDLE_MS = 30 * 60 * 1000;
+const DEFAULT_TIMEOUT = 10000;
+const DEFAULT_VIEWPORT = '1440x900';
+
+const HELP = `cap: scripted screenshots and PDFs through one persistent browser
+
+  cap shot <url>... [-o file | -d dir] [--viewport 1440x900] [--full] [--wait-for css]
+                    [--wait ms] [--element css] [--until load|domcontentloaded|commit|networkidle]
+  cap pdf  <url>... [-o file | -d dir] [--format A4] [--landscape] [--screen] [--wait-for css]
+  cap run  <script.mjs> [args...]     multi-step flow: export default async ({page, context, args}) => {}
+  cap state save <file> | load <file> storage state (cookies, localStorage) of the browser
+  cap start [--state file] [--headed] | stop | status
+
+  Many URLs: pass several, or --list file (one "url [name]" per line, "-" reads stdin), -j 4 parallel.
+  A <url> is http(s)://, file://, host:port, or a local file path.
+  Common flags: --timeout ms (default ${DEFAULT_TIMEOUT}), --session name (separate browser, default "default").
+`;
+
+// ---------- args ----------
+const BOOL = new Set(['full', 'landscape', 'screen', 'headed', 'help', 'no-bg']);
+function parse(argv) {
+  const pos = [], o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '-o') o.o = argv[++i];
+    else if (a === '-d') o.d = argv[++i];
+    else if (a === '-j') o.j = argv[++i];
+    else if (a.startsWith('--')) {
+      const [k, v] = a.slice(2).split(/=(.*)/s);
+      if (BOOL.has(k)) o[k] = true;
+      else o[k] = v !== undefined ? v : argv[++i];
+    } else pos.push(a);
+  }
+  return { pos, o };
+}
+
+function normalizeUrl(u) {
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(u) || u.startsWith('about:') || u.startsWith('data:')) return u;
+  if (fs.existsSync(u)) return pathToFileURL(path.resolve(u)).href;
+  return 'http://' + u;
+}
+function slug(u) {
+  return u.replace(/^[a-z]+:\/\//i, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'page';
+}
+
+// ---------- client ----------
+const sessionFile = (s) => path.join(DIR, `${s}.json`);
+
+async function call(session, body, { start = true, startOpts = {} } = {}) {
+  let st = readState(session);
+  if (st) {
+    try { return await post(st, body); } catch (e) {
+      if (e.code !== 'DOWN') throw e;
+      fs.rmSync(sessionFile(session), { force: true });
+    }
+  }
+  if (!start) return null;
+  st = await startDaemon(session, startOpts);
+  return post(st, body);
+}
+function readState(session) {
+  try { return JSON.parse(fs.readFileSync(sessionFile(session), 'utf8')); } catch { return null; }
+}
+async function post(st, body) {
+  let res;
+  try {
+    res = await fetch(`http://127.0.0.1:${st.port}/rpc`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-cap-token': st.token },
+      body: JSON.stringify(body),
+    });
+  } catch (e) {
+    const err = new Error('daemon not reachable'); err.code = 'DOWN'; throw err;
+  }
+  return res.json();
+}
+async function startDaemon(session, opts) {
+  fs.mkdirSync(DIR, { recursive: true });
+  // mkdir is atomic on every OS: of several simultaneous first calls, one starts the browser, the rest wait for it.
+  const lock = path.join(DIR, `${session}.lock`);
+  try { fs.mkdirSync(lock); } catch {
+    const until = Date.now() + 35000;
+    while (Date.now() < until) {
+      const st = readState(session);
+      if (st) return st;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    fs.rmSync(lock, { recursive: true, force: true });
+    return startDaemon(session, opts);
+  }
+  try { return await spawnDaemon(session, opts); } finally { fs.rmSync(lock, { recursive: true, force: true }); }
+}
+async function spawnDaemon(session, opts) {
+  const log = fs.openSync(path.join(DIR, `${session}.log`), 'a');
+  const args = [SELF, '__daemon', session];
+  if (opts.state) args.push('--state', path.resolve(opts.state));
+  if (opts.headed) args.push('--headed');
+  const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', log, log] });
+  child.unref();
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    const st = readState(session);
+    if (st && st.pid === child.pid) return st;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  throw new Error(`browser did not start in 30 s; see ${path.join(DIR, session + '.log')}`);
+}
+
+// ---------- daemon ----------
+async function daemon(session, o) {
+  fs.mkdirSync(DIR, { recursive: true });
+  let chromium;
+  try { ({ chromium } = await import('playwright-core')); } catch {
+    console.error('playwright-core is missing: run `hangar setup`, or `npm ci` in ' + path.dirname(path.dirname(SELF)));
+    process.exit(1);
+  }
+  const launchOpts = { headless: !o.headed };
+  if (process.env.CAP_CHANNEL) launchOpts.channel = process.env.CAP_CHANNEL;
+  const browser = await chromium.launch(launchOpts);
+  const newContext = (state) => browser.newContext({
+    viewport: parseViewport(DEFAULT_VIEWPORT),
+    ...(state ? { storageState: state } : {}),
+  });
+  let ctx = await newContext(o.state);
+  let last = Date.now();
+  const token = crypto.randomBytes(16).toString('hex');
+
+  const server = http.createServer(async (req, res) => {
+    if (req.headers['x-cap-token'] !== token || req.method !== 'POST') { res.writeHead(403).end(); return; }
+    last = Date.now();
+    let body = '';
+    for await (const c of req) body += c;
+    const send = (obj) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    try {
+      const msg = JSON.parse(body);
+      if (msg.cmd === 'stop') { send({ ok: true }); setTimeout(shutdown, 20); return; }
+      if (msg.cmd === 'status') {
+        send({ ok: true, pid: process.pid, pages: ctx.pages().length, version: browser.version(), cookies: (await ctx.cookies()).length });
+        return;
+      }
+      if (msg.cmd === 'state-save') {
+        fs.mkdirSync(path.dirname(path.resolve(msg.file)), { recursive: true });
+        await ctx.storageState({ path: path.resolve(msg.file) });
+        fs.chmodSync(path.resolve(msg.file), 0o600);
+        send({ ok: true, file: path.resolve(msg.file) });
+        return;
+      }
+      if (msg.cmd === 'state-load') {
+        const next = await newContext(path.resolve(msg.file));
+        const old = ctx; ctx = next; await old.close().catch(() => {});
+        send({ ok: true, file: path.resolve(msg.file) });
+        return;
+      }
+      if (msg.cmd === 'shot' || msg.cmd === 'pdf') { send(await runItems(msg)); return; }
+      if (msg.cmd === 'run') { send(await runScript(msg)); return; }
+      send({ ok: false, error: 'unknown command ' + msg.cmd });
+    } catch (e) { send({ ok: false, error: String(e && e.message || e).split('\n')[0] }); }
+  });
+
+  function parseViewport(v) {
+    const m = /^(\d+)x(\d+)$/.exec(v || '');
+    if (!m) throw new Error(`bad --viewport "${v}", expected WxH like 1440x900`);
+    return { width: +m[1], height: +m[2] };
+  }
+
+  async function withPage(timeout, fn, viewport) {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(timeout);
+    page.setDefaultNavigationTimeout(timeout);
+    if (viewport) await page.setViewportSize(viewport);
+    try { return await fn(page); } finally { await page.close().catch(() => {}); }
+  }
+
+  async function one(msg, item, i) {
+    const t0 = Date.now();
+    const o = msg.opts;
+    const timeout = +o.timeout || DEFAULT_TIMEOUT;
+    const url = normalizeUrl(item.url);
+    const ext = msg.cmd === 'pdf' ? 'pdf' : 'png';
+    let out;
+    if (item.out) out = path.resolve(msg.cwd, item.out);
+    else if (o.o && msg.items.length === 1) out = path.resolve(msg.cwd, o.o);
+    else {
+      const dir = path.resolve(msg.cwd, o.d || path.join(os.tmpdir(), 'cap'));
+      out = path.join(dir, `${msg.items.length > 1 ? String(i + 1).padStart(2, '0') + '-' : ''}${item.name || slug(url)}.${ext}`);
+    }
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    try {
+      const vp = parseViewport(o.viewport || DEFAULT_VIEWPORT);
+      let info = '';
+      await withPage(timeout, async (page) => {
+        if (msg.cmd === 'pdf' && !o.screen) await page.emulateMedia({ media: 'print' });
+        const resp = await page.goto(url, { waitUntil: o.until || 'load' });
+        if (resp && resp.status() >= 400) info += ` [HTTP ${resp.status()}]`;
+        if (o['wait-for']) await page.waitForSelector(o['wait-for'], { state: 'visible' });
+        if (o.wait) await page.waitForTimeout(+o.wait);
+        if (msg.cmd === 'pdf') {
+          await page.pdf({ path: out, format: o.format || 'A4', landscape: !!o.landscape, printBackground: !o['no-bg'] });
+        } else if (o.element) {
+          await page.locator(o.element).first().screenshot({ path: out });
+        } else {
+          await page.screenshot({ path: out, fullPage: !!o.full });
+        }
+      }, vp);
+      const size = fs.statSync(out).size;
+      return { ok: true, url, out, ms: Date.now() - t0, info: info.trim(), size };
+    } catch (e) {
+      return { ok: false, url, out, ms: Date.now() - t0, error: String(e && e.message || e).split('\n')[0] };
+    }
+  }
+
+  async function runItems(msg) {
+    const results = new Array(msg.items.length);
+    let next = 0;
+    const j = Math.max(1, +msg.opts.j || 4);
+    await Promise.all(Array.from({ length: Math.min(j, msg.items.length) }, async () => {
+      while (next < msg.items.length) { const i = next++; results[i] = await one(msg, msg.items[i], i); }
+    }));
+    return { ok: results.every((r) => r.ok), results };
+  }
+
+  async function runScript(msg) {
+    const timeout = +msg.opts.timeout || DEFAULT_TIMEOUT;
+    const file = path.resolve(msg.cwd, msg.script);
+    const mod = await import(pathToFileURL(file).href + '?t=' + Date.now());
+    const fn = mod.default;
+    if (typeof fn !== 'function') throw new Error(`${msg.script} must export default an async function`);
+    const max = +msg.opts.max || 120000;
+    let timer;
+    const t0 = Date.now();
+    try {
+      const value = await withPage(timeout, async (page) => {
+        const work = fn({ page, context: ctx, args: msg.args, cwd: msg.cwd });
+        const cap = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`script exceeded ${max} ms (--max)`)), max); });
+        return Promise.race([work, cap]);
+      }, parseViewport(msg.opts.viewport || DEFAULT_VIEWPORT));
+      return { ok: true, value: value === undefined ? null : value, ms: Date.now() - t0 };
+    } finally { clearTimeout(timer); }
+  }
+
+  async function shutdown() {
+    fs.rmSync(sessionFile(session), { force: true });
+    server.close();
+    await browser.close().catch(() => {});
+    process.exit(0);
+  }
+  browser.on('disconnected', () => { fs.rmSync(sessionFile(session), { force: true }); process.exit(0); });
+  setInterval(() => { if (Date.now() - last > IDLE_MS) shutdown(); }, 30000).unref();
+  process.on('SIGTERM', shutdown);
+
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  fs.writeFileSync(sessionFile(session), JSON.stringify({ pid: process.pid, port: server.address().port, token }), { mode: 0o600 });
+}
+
+// ---------- main ----------
+function readItems(pos, o) {
+  const items = pos.map((u) => ({ url: u }));
+  if (o.list) {
+    const text = o.list === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(o.list, 'utf8');
+    for (const line of text.split('\n')) {
+      const t = line.trim();
+      if (!t || t.startsWith('#')) continue;
+      const [url, name] = t.split(/\s+/, 2);
+      items.push({ url, name });
+    }
+  }
+  return items;
+}
+
+function fail(msg) { console.error(msg); process.exit(1); }
+
+async function main() {
+  const argv = process.argv.slice(2);
+  if (argv[0] === '__daemon') {
+    const { o } = parse(argv.slice(2));
+    return daemon(argv[1], o);
+  }
+  const { pos, o } = parse(argv);
+  const [cmd, ...rest] = pos;
+  const session = o.session || 'default';
+  if (!cmd || o.help || cmd === 'help') { process.stdout.write(HELP); return; }
+
+  if (cmd === 'shot' || cmd === 'pdf') {
+    const items = readItems(rest, o);
+    if (!items.length) fail(`cap ${cmd}: give at least one URL`);
+    if (o.o && items.length > 1) fail('-o names one file; use -d <dir> for several URLs');
+    const r = await call(session, { cmd, items, opts: o, cwd: process.cwd() }, { startOpts: { state: o.state, headed: o.headed } });
+    if (r.error) fail(r.error);
+    for (const x of r.results) {
+      if (x.ok) console.log(`ok   ${x.out}  ${(x.size / 1024).toFixed(0)} KB  ${x.ms} ms${x.info ? '  ' + x.info : ''}  ${x.url}`);
+      else console.log(`FAIL ${x.url}  ${x.ms} ms  ${x.error}`);
+    }
+    process.exit(r.ok ? 0 : 1);
+  }
+  if (cmd === 'run') {
+    if (!rest[0]) fail('cap run: give a script path');
+    const r = await call(session, { cmd, script: rest[0], args: rest.slice(1), opts: o, cwd: process.cwd() });
+    if (!r.ok) fail('FAIL ' + r.error);
+    if (r.value !== null) console.log(typeof r.value === 'string' ? r.value : JSON.stringify(r.value, null, 2));
+    console.log(`ok   ${r.ms} ms`);
+    return;
+  }
+  if (cmd === 'state') {
+    const [sub, file] = rest;
+    if (!['save', 'load'].includes(sub) || !file) fail('usage: cap state save <file> | cap state load <file>');
+    const r = await call(session, { cmd: 'state-' + sub, file: path.resolve(file) });
+    if (!r.ok) fail('FAIL ' + r.error);
+    console.log(`ok   state ${sub === 'save' ? 'saved to' : 'loaded from'} ${r.file}`);
+    return;
+  }
+  if (cmd === 'start') {
+    const had = readState(session);
+    let r = await call(session, { cmd: 'status' }, { startOpts: { state: o.state, headed: o.headed } });
+    if (had && o.state) r = await call(session, { cmd: 'state-load', file: path.resolve(o.state) });
+    console.log(`ok   browser running (session ${session})`);
+    return;
+  }
+  if (cmd === 'status') {
+    const r = await call(session, { cmd: 'status' }, { start: false });
+    if (!r) { console.log(`stopped (session ${session})`); process.exit(1); }
+    console.log(`running  pid ${r.pid}  ${r.version}  open pages ${r.pages}  cookies ${r.cookies}  session ${session}`);
+    return;
+  }
+  if (cmd === 'stop') {
+    const r = await call(session, { cmd: 'stop' }, { start: false });
+    console.log(r ? `ok   stopped (session ${session})` : `not running (session ${session})`);
+    return;
+  }
+  fail(`unknown command "${cmd}"\n\n${HELP}`);
+}
+
+main().catch((e) => fail(String(e && e.message || e)));

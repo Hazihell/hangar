@@ -32,6 +32,8 @@ tests/sync-tests.sh   # after changing bin/hangar: tests it in scratch home fold
 
 Edit skills in place; git history keeps every earlier version. Remove an installed skill with `npx skills remove <name> -g` so its lockfile entry goes too, then sync. After `hangar update`, check `git diff` before syncing, since an upstream skill update overwrites local edits to that skill.
 
+A skill with a `package.json` and `package-lock.json` gets its npm dependencies from `hangar setup` (`npm ci` in the skill folder; `node_modules/` is not in git), and `hangar doctor` flags a machine where that hasn't run. `hangar sync` does not install them, so run `hangar setup` after pulling a new skill of this kind. `capture` is one: it needs Node 18+, and its `postinstall` also downloads Playwright's headless Chromium into `~/.cache/ms-playwright`, on Linux and macOS alike.
+
 ## New Linux machine (a Windows PC under WSL)
 
 In Windows, create `C:\Users\<you>\.wslconfig`, then run `wsl --shutdown` in PowerShell:

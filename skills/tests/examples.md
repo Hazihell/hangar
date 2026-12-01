@@ -42,7 +42,7 @@ Red flags:
 - Asserting on call counts/order
 - Test breaks when refactoring without behavior change
 - Test name describes HOW not WHAT
-- Verifying through external means instead of interface
+- Verifying through a raw query when the interface can read the result back
 
 ```typescript
 // BAD: Bypasses interface to verify
