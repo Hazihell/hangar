@@ -151,7 +151,9 @@ sync() {
   local redrop; redrop="$(git ls-files -- "$PREFIX" | sed "s|^$PREFIX/||" | sort -u | in_dropped "$drops")"
   if [ -n "$redrop" ]; then
     say "Kept dropped upstream paths out:"
-    printf '%s\n' "$redrop" | sed 's/^/  /'
+    awk 'NR == FNR { if ($0 != "") drop[++n] = $0; next }
+      { for (i = 1; i <= n; i++) if ($0 == drop[i] || index($0, drop[i]) == 1) { hit[drop[i]] = 1; break } }
+      END { for (d in hit) print "  " d }' <(printf '%s\n' "$drops") <(printf '%s\n' "$redrop") | sort
     printf '%s\n' "$redrop" | sed "s|^|$PREFIX/|" | git rm -q -f --pathspec-from-file=-
   fi
 
