@@ -22,7 +22,7 @@ PREFIX=pstack
 UPSTREAM="${PSTACK_UPSTREAM:-https://github.com/cursor/plugins.git}"
 # Skills that pstack text may name but that live outside this repo: Claude Code's bundled ones and the
 # skills each machine provides itself.
-EXTERNAL_SKILLS="simplify loop browser capture"
+EXTERNAL_SKILLS="simplify dataviz browser capture"
 LEFTOVERS='cursor|xhigh|gemini|grok|codex|control-(ui|cli)|deslop|pstack-models|setup-pstack|AskQuestion|todolist|generalPurpose|cloud_base_branch|environment: "|agent-transcripts|bugbot|-fast\b|is_background|/visualize|plugins/cache|create-skill'
 
 say() { printf '%s\n' "$*"; }
