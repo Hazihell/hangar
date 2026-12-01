@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Vendor pstack (github.com/cursor/plugins, folder pstack/) into pstack/ and keep it current.
+#
+#   bin/pstack-sync [<upstream commit>]   add or update pstack/ from that commit (default: upstream main)
+#   bin/pstack-sync --check               only run the checks
+#
+# pstack/ is a squashed `git subtree`. Local edits are ordinary commits on top of it, so an update is a
+# three-way merge: conflicts land only on lines that both upstream and this repo changed.
+# A file or folder that the last upstream version had and this repo removed was dropped on purpose and
+# stays dropped: an update removes whatever upstream changes or adds there.
+# PSTACK_UPSTREAM sets another clone URL or a local clone, which skips the download.
+#
+# The checks read only the text agents load (the .md files under pstack/skills and pstack/agents):
+#   leftovers  Cursor-only mechanics, models from other vendors, effort above high
+#   dropped    the name of a dropped skill or file
+#   links      a relative link, ~/.agents path, playbook, skill or slash command that leads nowhere
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+cd "$REPO"
+PREFIX=pstack
+UPSTREAM="${PSTACK_UPSTREAM:-https://github.com/cursor/plugins.git}"
+# Skills that pstack text may name but that live outside this repo: Claude Code's bundled ones and the
+# skills each machine provides itself.
+EXTERNAL_SKILLS="simplify loop browser capture"
+LEFTOVERS='cursor|xhigh|gemini|grok|codex|control-(ui|cli)|deslop|pstack-models|setup-pstack|AskQuestion|todolist|generalPurpose|cloud_base_branch|environment: "|agent-transcripts|bugbot|-fast\b|is_background|/visualize|plugins/cache|create-skill'
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'pstack-sync: %s\n' "$*" >&2; exit 1; }
+
+# The newest squash commit `git subtree` made for pstack/; its tree is that upstream version.
+last_squash() { git log --no-merges -1 --format=%H --grep="^git-subtree-dir: $PREFIX/*\$" HEAD; }
+
+# Paths (relative to pstack/) that the last upstream version had and HEAD lacks. A folder gone
+# entirely is printed once, with a trailing slash.
+dropped() {
+  local squash; squash="$(last_squash)"
+  [ -n "$squash" ] || return 0
+  awk -F/ 'NR == FNR { have[$0] = 1; next }
+    { top = $0; d = $0
+      while (sub(/\/[^\/]*$/, "", d)) { if (d in have) break; top = d "/" }
+      print top }' \
+    <(git ls-tree -r -d --name-only "HEAD:$PREFIX") \
+    <(comm -23 <(git ls-tree -r --name-only "$squash" | sort) <(git ls-tree -r --name-only "HEAD:$PREFIX" | sort)) |
+    sort -u
+}
+
+# Reads paths relative to pstack/ and prints those inside a dropped path ($1: the dropped list).
+in_dropped() {
+  awk 'NR == FNR { if ($0 != "") drop[++n] = $0; next }
+    { for (i = 1; i <= n; i++) { d = drop[i]
+        if ($0 == d || (substr(d, length(d)) == "/" && index($0, d) == 1)) { print; break } } }' \
+    <(printf '%s\n' "$1") -
+}
+
+loaded_text() { git ls-files -- "$PREFIX/skills/*.md" "$PREFIX/agents/*.md"; }
+
+skill_exists() {
+  local name="$1"
+  [ -f "$PREFIX/skills/$name/SKILL.md" ] || [ -f "skills/$name/SKILL.md" ] || [[ " $EXTERNAL_SKILLS " == *" $name "* ]]
+}
+
+check() {
+  local fails=0 files; files="$(loaded_text)"
+  [ -n "$files" ] || die "no pstack text found under $PREFIX/"
+
+  say "Leftovers"
+  local hits; hits="$(printf '%s\n' "$files" | xargs grep -nEi "$LEFTOVERS" || true)"
+  if [ -n "$hits" ]; then say "$hits"; fails=1; else say "  none"; fi
+
+  say "Dropped names"
+  local drops name out=""; drops="$(dropped)"
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    name="${name%/}"; name="${name##*/}"
+    out+="$(printf '%s\n' "$files" | xargs grep -nwF -- "$name" || true)"$'\n'
+  done <<< "$drops"
+  out="$(printf '%s' "$out" | sed '/^$/d' | sort -u)"
+  if [ -n "$out" ]; then say "$out"; fails=1; else say "  none"; fi
+
+  say "Links"
+  local f dir ref target bad=""
+  while IFS= read -r f; do
+    dir="$(dirname "$f")"
+    while IFS= read -r ref; do
+      [ -n "$ref" ] || continue
+      case "$ref" in *'<'*|*'*'*) continue ;; esac
+      case "$ref" in
+        '~/.agents/'*) target="$REPO/${ref#\~/.agents/}" ;;
+        /*) target="$ref" ;;
+        *) target="$dir/$ref" ;;
+      esac
+      [ -e "${target%%#*}" ] || bad+="$f: $ref"$'\n'
+    done < <({ grep -oE '\]\([^)[:space:]]+\)' "$f" | sed -E 's/^\]\(//; s/\)$//' | grep -vE '^([a-z]+:|#)' || true
+              grep -oE '~/\.agents/[^ `)"'"'"',;]+' "$f" | sed -E 's/[.:]$//' || true
+              grep -oE '`\.\./[a-z0-9-]+/[^`]*`' "$f" | tr -d '`' || true; })
+    while IFS= read -r ref; do
+      [ -n "$ref" ] || continue
+      [ -f "$PREFIX/skills/poteto-mode/playbooks/$ref" ] || bad+="$f: playbooks/$ref"$'\n'
+    done < <(grep -oE 'playbooks/[a-z0-9-]+\.md' "$f" | sed 's|^playbooks/||' || true)
+    while IFS= read -r ref; do
+      [ -n "$ref" ] || continue
+      ref="$(printf '%s' "$ref" | tr 'A-Z ' 'a-z-')"
+      [ -f "$PREFIX/skills/poteto-mode/playbooks/$ref.md" ] || bad+="$f: the $ref playbook"$'\n'
+    done < <(grep -oE '\*\*[A-Za-z -]+\*\* playbook' "$f" | sed -E 's/^\*\*//; s/\*\* playbook$//' || true)
+    while IFS= read -r ref; do
+      [ -n "$ref" ] || continue
+      skill_exists "$ref" || bad+="$f: skill $ref"$'\n'
+    done < <({ grep -oE '\*\*[a-z0-9-]+\*\* principle skill' "$f" | sed -E 's/^\*\*/principle-/; s/\*\* principle skill$//' || true
+              grep -oE '\*\*[a-z0-9-]+\*\* skill' "$f" | sed -E 's/^\*\*//; s/\*\* skill$//' || true
+              grep -oE '\*\*principle-[a-z0-9-]+\*\*' "$f" | tr -d '*' || true
+              grep -oE '`/[a-z][a-z0-9-]*`' "$f" | tr -d '`/' || true; })
+  done <<< "$files"
+  bad="$(printf '%s' "$bad" | sort -u)"
+  if [ -n "$bad" ]; then say "$bad"; fails=1; else say "  none"; fi
+
+  [ "$fails" = 0 ] && say "All checks pass" || { say "Checks failed"; return 1; }
+}
+
+sync() {
+  local want="${1:-HEAD}"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "commit your changes first"
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT   # global: the trap runs after this function returns
+  say "Cloning $UPSTREAM"
+  git clone -q "$UPSTREAM" "$tmp/up"
+  local rev split; rev="$(git -C "$tmp/up" rev-parse --verify "$want^{commit}")" || die "no commit $want upstream"
+  say "Splitting $PREFIX/ out of upstream ${rev:0:12}"
+  split="$(git -C "$tmp/up" subtree split -q -P "$PREFIX" "$rev")"
+  git -C "$tmp/up" branch -q -f pstack-split "$split"
+
+  if [ ! -d "$PREFIX" ]; then
+    git subtree add -q --prefix="$PREFIX" --squash -m "chore(pstack): add pstack from cursor/plugins ${rev:0:12}" "$tmp/up" pstack-split
+    say "Added $PREFIX/ at upstream ${rev:0:12}"
+    return
+  fi
+
+  local squash drops; squash="$(last_squash)"; [ -n "$squash" ] || die "$PREFIX/ has no git subtree history"
+  drops="$(dropped)"
+  local merged=1
+  git subtree pull -q --prefix="$PREFIX" --squash -m "chore(pstack): sync pstack to cursor/plugins ${rev:0:12}" "$tmp/up" pstack-split || merged=0
+  [ "$merged" = 1 ] || git rev-parse -q --verify MERGE_HEAD >/dev/null || die "git subtree pull failed before merging"
+
+  local redrop; redrop="$(git ls-files -- "$PREFIX" | sed "s|^$PREFIX/||" | sort -u | in_dropped "$drops")"
+  if [ -n "$redrop" ]; then
+    say "Kept dropped upstream paths out:"
+    printf '%s\n' "$redrop" | sed 's/^/  /'
+    printf '%s\n' "$redrop" | sed "s|^|$PREFIX/|" | git rm -q -f --pathspec-from-file=-
+  fi
+
+  local added; added="$(comm -13 <(git ls-tree -r --name-only "$squash" | sort) <(git ls-tree -r --name-only "$split" | sort) | grep -vxFf <(printf '%s\n' "$redrop" | sed '/^$/d') || true)"
+  if [ -n "$added" ]; then
+    say "New upstream files; keep, adapt or drop each:"
+    printf '%s\n' "$added" | sed "s|^|  $PREFIX/|"
+  fi
+
+  local conflicts; conflicts="$(git diff --name-only --diff-filter=U)"
+  if [ -n "$conflicts" ]; then
+    say "Conflicts, on lines both upstream and this repo changed:"
+    printf '%s\n' "$conflicts" | sed 's/^/  /'
+    say "Resolve them, run 'git commit', then 'bin/pstack-sync --check'."
+    exit 1
+  fi
+  if [ "$merged" = 0 ]; then git commit -q --no-edit
+  elif [ -n "$redrop" ]; then git commit -q --amend --no-edit; fi
+  say "Synced $PREFIX/ to upstream ${rev:0:12}"
+  check
+}
+
+case "${1:-}" in
+  --check) check ;;
+  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sync "${1:-}" ;;
+esac
