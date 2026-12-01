@@ -6,7 +6,7 @@ The repo is cloned to `~/.agents` on each machine, because Codex and the skills 
 
 | Folder | What it holds | How it reaches the tools |
 | --- | --- | --- |
-| `cast/cast.md` | The instructions every agent reads: model list, sub-agent rules | `~/.claude/CLAUDE.md` imports it; `~/.codex/AGENTS.md` links to it |
+| `cast/cast.md` | The rules every agent reads, whatever the project: before/after evidence for each change | `~/.claude/CLAUDE.md` imports it; `~/.codex/AGENTS.md` links to it |
 | `skills/` | All skills, mine and installed ones; `.skill-lock.json` records where installed ones came from | `~/.claude/skills` links here; Codex reads `~/.agents/skills` directly |
 | `claude/` | Claude Code settings, status line, hooks, sub-agent definitions | Linked into `~/.claude`, except `settings.json`, which is copied |
 | `dashboard/` | Dashboard server, page and Mac reporter | Linux user service; launchd reporter on the Mac |

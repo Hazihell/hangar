@@ -19,7 +19,7 @@ Run the `code-review` skill. You started this, so supply what it would ask the u
 - **Spec**: the tracker issue if there is one; otherwise what the user asked for and agreed to in this conversation, quoted word for word.
 - **Seen working**: your record from step 1.
 - **Tests**: have the reviewers judge each added test against the `tests` skill and name each one that matches an anti-pattern.
-- **Reviewer model**: as the models list says. If the list is not in your context, read `~/.agents/cast/cast.md`.
+- **Reviewer model**: the one whose strengths best fit a review of this change.
 
 ### 3. Answer every finding
 
