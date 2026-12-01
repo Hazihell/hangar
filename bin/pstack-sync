@@ -31,18 +31,27 @@ die() { printf 'pstack-sync: %s\n' "$*" >&2; exit 1; }
 # The newest squash commit `git subtree` made for pstack/; its tree is that upstream version.
 last_squash() { git log --no-merges -1 --format=%H --grep="^git-subtree-dir: $PREFIX/*\$" HEAD; }
 
-# Paths (relative to pstack/) that the last upstream version had and HEAD lacks. A folder gone
-# entirely is printed once, with a trailing slash.
-dropped() {
+# Files (relative to pstack/) that the last upstream version had and HEAD lacks.
+dropped_files() {
   local squash; squash="$(last_squash)"
   [ -n "$squash" ] || return 0
-  awk -F/ 'NR == FNR { have[$0] = 1; next }
+  comm -23 <(git ls-tree -r --name-only "$squash" | sort) <(git ls-tree -r --name-only "HEAD:$PREFIX" | sort)
+}
+
+# The same, with a folder gone entirely printed once, with a trailing slash.
+dropped() {
+  awk 'NR == FNR { have[$0] = 1; next }
     { top = $0; d = $0
       while (sub(/\/[^\/]*$/, "", d)) { if (d in have) break; top = d "/" }
       print top }' \
-    <(git ls-tree -r -d --name-only "HEAD:$PREFIX") \
-    <(comm -23 <(git ls-tree -r --name-only "$squash" | sort) <(git ls-tree -r --name-only "HEAD:$PREFIX" | sort)) |
-    sort -u
+    <(git ls-tree -r -d --name-only "HEAD:$PREFIX") <(dropped_files) | sort -u
+}
+
+# Names agents could still cite: each dropped skill folder, and each other dropped file under skills/ or agents/.
+dropped_names() {
+  local skills; skills="$(dropped | sed -n 's|^skills/\([^/]*\)/$|\1|p')"
+  printf '%s\n' "$skills"
+  dropped_files | grep -E '^(skills|agents)/' | grep -vE "^skills/($(printf '%s' "$skills" | paste -sd'|' -))/" | sed 's|.*/||'
 }
 
 # Reads paths relative to pstack/ and prints those inside a dropped path ($1: the dropped list).
@@ -69,12 +78,11 @@ check() {
   if [ -n "$hits" ]; then say "$hits"; fails=1; else say "  none"; fi
 
   say "Dropped names"
-  local drops name out=""; drops="$(dropped)"
+  local name out=""
   while IFS= read -r name; do
     [ -n "$name" ] || continue
-    name="${name%/}"; name="${name##*/}"
     out+="$(printf '%s\n' "$files" | xargs grep -nwF -- "$name" || true)"$'\n'
-  done <<< "$drops"
+  done < <(dropped_names | sort -u)
   out="$(printf '%s' "$out" | sed '/^$/d' | sort -u)"
   if [ -n "$out" ]; then say "$out"; fails=1; else say "  none"; fi
 
