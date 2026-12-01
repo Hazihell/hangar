@@ -11,12 +11,12 @@ OS="$(uname -s)"
 # Linked into place: tools only read these, so edits land in the repo.
 # Each line: <path in repo>|<path on this machine>
 LINKS="
-claude/CLAUDE.md|$HOME/.claude/CLAUDE.md
+AGENTS.md|$HOME/.claude/CLAUDE.md
 claude/agents|$HOME/.claude/agents
 claude/hooks|$HOME/.claude/hooks
 claude/statusline-command.sh|$HOME/.claude/statusline-command.sh
 skills|$HOME/.claude/skills
-cast/cast.md|$HOME/.codex/AGENTS.md
+AGENTS.md|$HOME/.codex/AGENTS.md
 bin/hangar|$HOME/.local/bin/hangar
 "
 # Copied, not linked: Claude Code rewrites this file when you change a setting
