@@ -4,6 +4,10 @@
 #   bin/pstack-sync [<upstream commit>]   add or update pstack/ from that commit (default: upstream main)
 #   bin/pstack-sync --check               only run the checks
 #
+# Every pstack skill is linked into skills/ (skills/<name> -> ../pstack/skills/<name>), so agents list
+# and load them like any other skill; a sync adds links for new upstream skills and removes links to
+# skills that are gone.
+#
 # pstack/ is a squashed `git subtree`. Local edits are ordinary commits on top of it, so an update is a
 # three-way merge: conflicts land only on lines that both upstream and this repo changed.
 # A file or folder that the last upstream version had and this repo removed was dropped on purpose and
@@ -14,6 +18,7 @@
 #   leftovers  Cursor-only mechanics, models from other vendors, effort above high
 #   dropped    the name of a dropped skill or file
 #   links      a relative link, ~/.agents path, playbook, skill or slash command that leads nowhere
+#   skills/    a pstack skill without its link in skills/, or a link there to a pstack skill that is gone
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
@@ -122,7 +127,42 @@ check() {
   bad="$(printf '%s' "$bad" | sort -u)"
   if [ -n "$bad" ]; then say "$bad"; fails=1; else say "  none"; fi
 
+  say "Skill links"
+  bad="$(link_problems)"
+  if [ -n "$bad" ]; then say "$bad"; fails=1; else say "  none"; fi
+
   [ "$fails" = 0 ] && say "All checks pass" || { say "Checks failed"; return 1; }
+}
+
+# Each pstack skill missing its link in skills/, and each link there into pstack/skills that leads nowhere.
+link_problems() {
+  local d name l
+  for d in "$PREFIX"/skills/*/; do
+    name="$(basename "$d")"
+    [ "$(readlink "skills/$name" 2>/dev/null)" = "../$PREFIX/skills/$name" ] || say "  skills/$name: not linked to $PREFIX/skills/$name"
+  done
+  for l in skills/*; do
+    [ -L "$l" ] && [[ "$(readlink "$l")" == "../$PREFIX/skills/"* ]] && [ ! -e "$l" ] && say "  $l: links to a pstack skill that is gone"
+  done
+  return 0
+}
+
+# Link every pstack skill into skills/ and drop links to pstack skills that are gone. A real folder with
+# a pstack skill's name is a clash for a person to settle, so it stops the run.
+link() {
+  local d name l
+  for l in skills/*; do
+    [ -L "$l" ] && [[ "$(readlink "$l")" == "../$PREFIX/skills/"* ]] && [ ! -e "$l" ] && git rm -q "$l"
+  done
+  for d in "$PREFIX"/skills/*/; do
+    name="$(basename "$d")"
+    if [ -L "skills/$name" ] || [ ! -e "skills/$name" ]; then
+      ln -sfn "../$PREFIX/skills/$name" "skills/$name"
+      git add "skills/$name"
+    else
+      die "skills/$name is a folder of this repo and a pstack skill; rename or drop one"
+    fi
+  done
 }
 
 sync() {
@@ -138,6 +178,8 @@ sync() {
 
   if [ ! -d "$PREFIX" ]; then
     git subtree add -q --prefix="$PREFIX" --squash -m "chore(pstack): add pstack from cursor/plugins ${rev:0:12}" "$tmp/up" pstack-split
+    link
+    git diff --cached --quiet || git commit -q -m "chore(pstack): link pstack skills into skills/"
     say "Added $PREFIX/ at upstream ${rev:0:12}"
     return
   fi
@@ -170,14 +212,15 @@ sync() {
     say "Resolve them, run 'git commit', then 'bin/pstack-sync --check'."
     exit 1
   fi
+  link
   if [ "$merged" = 0 ]; then git commit -q --no-edit
-  elif [ -n "$redrop" ]; then git commit -q --amend --no-edit; fi
+  elif [ -n "$redrop" ] || ! git diff --cached --quiet; then git commit -q --amend --no-edit; fi
   say "Synced $PREFIX/ to upstream ${rev:0:12}"
   check
 }
 
 case "${1:-}" in
   --check) check ;;
-  -h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) sync "${1:-}" ;;
 esac
