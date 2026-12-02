@@ -17,7 +17,6 @@ claude/hooks|$HOME/.claude/hooks
 claude/statusline-command.sh|$HOME/.claude/statusline-command.sh
 skills|$HOME/.claude/skills
 AGENTS.md|$HOME/.codex/AGENTS.md
-mons.md|$HOME/.montroop/AGENTS.md
 bin/hangar|$HOME/.local/bin/hangar
 "
 # Copied, not linked: Claude Code rewrites this file when you change a setting
