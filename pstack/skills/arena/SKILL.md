@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Arena
 
-Open a checklist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
+Open a todo list with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
 ## Phase A: Frame
 
@@ -14,7 +14,7 @@ Every candidate gets the same prompt, so the prompt is the contract.
 
 1. State the artifact each candidate is producing.
 2. Derive the rubric, 3-6 concrete gradeable criteria for what success looks like on *this* task. It is the picker's tool in Phase D. Candidates only see the task.
-3. Pick the runners from the panel line in the Subagents section of the **poteto-mode** skill: Fable 5.2, Opus 5.5, and Sonnet 5.5, all at `high`. If a tool rejects a model, drop the seat, keep at least two runners, and say so. Fable, Opus, Sonnet, and Haiku are each their own family. Spawn more for multiple design directions, and repeat one model when the work is generation-bound, not judgment-sensitive. Pick each subagent's reasoning level per the Subagents section of the **poteto-mode** skill.
+3. Pick the runners from the panel line in the Subagents section of the **poteto-mode** skill: Fable 5.2 and Opus 5.5, at `high`. If a tool rejects a model, drop the seat, keep at least two runners, and say so. Fable is one family and the other Claude models are another. Spawn more for multiple design directions, and repeat one model when the work is generation-bound, not judgment-sensitive. Pick each subagent's reasoning level per the Subagents section of the **poteto-mode** skill.
 4. Give each candidate its own output location (a git worktree where possible, otherwise `/tmp/arena-<slug>/candidate-<n>/`), per the **separate-before-serializing-shared-state** principle skill.
 
 ## Phase B: Fan out
@@ -25,7 +25,7 @@ If a candidate produces no output, proceed with N-1 and note the dropout.
 
 ## Phase C: Cross-judge
 
-After all Phase B candidates complete, spawn one judge, told not to edit files, from a family that is not yours and ran no candidate, Haiku 5.5 at `high` by default. If a tool rejects the model, use another such family, or skip the judge, and say so. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
+After all Phase B candidates complete, spawn one judge, told not to edit files, on another vendor's model than yours, and Fable counts as Claude for that check. With no such model available, skip the judge and say so. While you read in Phase D, the judge scores each candidate, by path label, on each rubric criterion and recommends a base.
 
 ## Phase D: Pick a base
 

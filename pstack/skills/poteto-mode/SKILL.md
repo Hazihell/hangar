@@ -88,12 +88,12 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 **Defaults for every spawn**, through Claude Code's `Agent` tool or, from a mon, Montroop's `subagent` tool. Background, file pointers not inlined context, and an explicit model and effort per role, submons included. `Agent` takes `model` (`opus`, `sonnet`, `haiku`, `fable`) and `effort`. `subagent` takes `opus-5.5`, `sonnet-5.5`, `haiku-5.5`, or `fable-5.2`, and an effort. Each code playbook and all prose and judgment use the first role below, and trivial mechanical edits the second.
 
 - Code, prose, and judgment: Opus 5.5 at `high`.
-- Trivial mechanical edits: Sonnet 5.5 at `high`, or Haiku 5.5 for bulk reading.
-- Diverse review and design panels: one runner each on Fable 5.2, Opus 5.5, and Sonnet 5.5, all at `high`.
+- Trivial mechanical edits: Opus 5.5 at `high`.
+- Diverse review and design panels: one runner each on Fable 5.2 and Opus 5.5, at `high`.
 
 **Fable 5.2 is an exception.** It runs outside a panel only when the user named it for this task or two Opus 5.5 `high` runs of the same brief failed its check. Say which. Difficulty alone never qualifies.
 
-**Match the model to the job.** Start from the role's default, keep its family, and set the level the job needs. Panel seats keep their listed level. Lower any other role one step for judgment, and two or more steps for routine work. No role runs above `high`. Verification always runs on the trivial mechanical edits model, Sonnet 5.5 at `high`. If a tool rejects a model or an effort, never pass it again. Fall back to the role's default, then the calling skill's fallback, then omit `model`. Say so.
+**Match the model to the job.** Start from the role's default, keep its family, and set the level the job needs. Panel seats keep their listed level. Judgment stays at `high`, and routine work runs one or more steps lower. No role runs above `high`. Verification always runs on the trivial mechanical edits model, Opus 5.5 at `high`. If a tool rejects a model or an effort, never pass it again. Fall back to the role's default, then the calling skill's fallback, then omit `model`. Say so.
 
 You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt on another Claude model.
 
@@ -105,6 +105,6 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 ## Playbooks
 
-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into a checklist in your reply first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
+Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todo list tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
 
 Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
