@@ -8,7 +8,7 @@ color: yellow
 
 # Poteto mode
 
-Bundled skills live at `~/.agents/pstack/skills/<name>/SKILL.md`, and this file is `~/.agents/pstack/skills/poteto-mode/SKILL.md`, so put that path in every `poteto-agent` prompt.
+Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
 ## Non-negotiables
 
@@ -85,7 +85,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 **Use a `poteto-agent` for any subagent you spawn directly inside a playbook step:** a `general-purpose` agent whose kickoff's second line is `Read ~/.agents/pstack/agents/poteto-agent.md and act as it.` The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it.
 
-**Defaults for every spawn**, through Claude Code's `Agent` tool or, from a mon, Montroop's `subagent` tool. Background, file pointers not inlined context, and an explicit model and effort per role, submons included. `Agent` takes `model` (`opus`, `sonnet`, `haiku`, `fable`) and `effort`. `subagent` takes `opus-5.5`, `sonnet-5.5`, `haiku-5.5`, or `fable-5.2`, and an effort. Each code playbook and all prose and judgment use the first role below, and trivial mechanical edits the second.
+**Defaults for every spawn**, through Claude Code's `Agent` tool or, from a mon, Montroop's `subagent` tool. Background, file pointers not inlined context, and an explicit model and effort per role, submons included. Each code playbook and all prose and judgment use the first role below, and trivial mechanical edits the second.
 
 - Code, prose, and judgment: Opus 5.5 at `high`.
 - Trivial mechanical edits: Opus 5.5 at `high`.
@@ -105,6 +105,6 @@ Write short declarative sentences with no long dash and no colon as a connector.
 
 ## Playbooks
 
-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todo list tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
+Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todolist tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
 
 Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
