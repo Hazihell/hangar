@@ -39,6 +39,15 @@
       "pluginName": "mattpocock-skills",
       "installedAt": "2026-05-20T19:49:43.158Z",
       "updatedAt": "2026-10-04T12:18:38.248Z"
+    },
+    "deslop": {
+      "source": "cursor/plugins",
+      "sourceType": "github",
+      "sourceUrl": "https://github.com/cursor/plugins.git",
+      "skillPath": "cursor-team-kit/skills/deslop/SKILL.md",
+      "skillFolderHash": "ac9ba043f9dd3b3a8850de6624ec5bc12e375599",
+      "installedAt": "2026-12-05T16:54:24.000Z",
+      "updatedAt": "2026-12-05T16:54:24.000Z"
     }
   },
   "dismissed": {
