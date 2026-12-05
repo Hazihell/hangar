@@ -22,8 +22,8 @@ val(){ grep -o "\"$2\": \"[a-z]*\"" $1/.claude/settings.json | cut -d'"' -f4; }
 setv(){ edit "s/\"$2\": \"[a-z]*\"/\"$2\": \"$3\"/" $1/.claude/settings.json; }
 
 # 1 basic
-setv $A theme light; echo "edit from A" >> $A/.agents/AGENTS.md; run $A; run $B
-[ "$(val $B theme)" = light ] && tail -1 $B/.agents/AGENTS.md | grep -q 'edit from A' && pass "1 change flows A to B" || fail 1
+setv $A theme light; echo "edit from A" >> $A/.agents/README.md; run $A; run $B
+[ "$(val $B theme)" = light ] && tail -1 $B/.agents/README.md | grep -q 'edit from A' && pass "1 change flows A to B" || fail 1
 
 # 2 different settings changed on both machines at once: both kept
 setv $A theme blue; run $A; setv $B tui high; run $B; run $A
@@ -49,12 +49,12 @@ rm $A/.agents/.git/hooks/pre-push; run $A; run $B
 [ "$(val $B tui)$(val $B theme)" = maxcyan ] && pass "5b next sync carries both edits" || { fail 5b; cat $T/out; }
 
 # 6 backups in the same second don't collide
-for i in 1 2; do rm $A/.claude/CLAUDE.md; echo "plain $i" > $A/.claude/CLAUDE.md; HOME=$A bash $A/.agents/bin/hangar setup >/dev/null; done
+for i in 1 2; do rm $A/.claude/statusline-command.sh; echo "plain $i" > $A/.claude/statusline-command.sh; HOME=$A bash $A/.agents/bin/hangar setup >/dev/null; done
 n=$(grep -rl '^plain [12]$' $A/.hangar-backup | wc -l | tr -d ' '); [ "$n" = 2 ] && pass "6 two backups kept" || fail "6 found $n"
 
 # 7 rejected push fails loudly
 printf '#!/bin/sh\nexit 1\n' > $T/remote.git/hooks/pre-receive; chmod +x $T/remote.git/hooks/pre-receive
-echo x >> $A/.agents/AGENTS.md; run $A; rc=$?
+echo x >> $A/.agents/README.md; run $A; rc=$?
 [ $rc = 1 ] && grep -q 'Push failed' $T/out && ! grep -q 'Up to date' $T/out && pass "7 rejected push exits 1" || { fail 7; cat $T/out; }
 rm $T/remote.git/hooks/pre-receive
 
@@ -71,7 +71,7 @@ HOME=$A PATH=$T/fakebin:$PATH bash $A/.agents/bin/hangar setup >$T/out 2>&1; rc=
 
 # 10 failed commit stops sync
 printf '#!/bin/sh\nexit 1\n' > $A/.agents/.git/hooks/pre-commit; chmod +x $A/.agents/.git/hooks/pre-commit
-echo y >> $A/.agents/AGENTS.md; run $A; rc=$?
+echo y >> $A/.agents/README.md; run $A; rc=$?
 [ $rc = 1 ] && grep -q 'Commit failed' $T/out && ! grep -q 'Up to date' $T/out && pass "10 failed commit exits 1" || { fail 10; cat $T/out; }
 rm $A/.agents/.git/hooks/pre-commit
 

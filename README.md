@@ -1,12 +1,11 @@
 # hangar
 
-Keeps every machine that runs my coding agents set up the same way: skills, agent instructions and Claude Code config, linked into place and synced through this repo. Today it serves a MacBook and a Windows PC running Ubuntu under WSL that hosts a [T3 Code](https://github.com/pingdotgg/t3code) server.
+Keeps every machine that runs my coding agents set up the same way: skills and Claude Code config, linked into place and synced through this repo. Today it serves a MacBook and a Windows PC running Ubuntu under WSL that hosts a [T3 Code](https://github.com/pingdotgg/t3code) server.
 
 The repo is cloned to `~/.agents` on each machine, because Codex and the skills installer read skills from there. `bin/hangar` does the rest.
 
 | Folder | What it holds | How it reaches the tools |
 | --- | --- | --- |
-| `AGENTS.md` | The rules every agent reads, whatever the project: before/after evidence for each change | `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` both link to it |
 | `skills/` | All skills, mine and installed ones; `.skill-lock.json` records where installed ones came from | `~/.claude/skills` links here; Codex reads `~/.agents/skills` directly |
 | `pstack/` | [pstack](https://github.com/cursor/plugins/tree/main/pstack), agent workflow skills vendored from upstream with `git subtree` and edited in place | Every pstack skill is linked into `skills/`; all are user-invoked (`disable-model-invocation: true`), so agents load them only when asked or pointed to them. `bin/pstack-sync` pulls newer upstream versions and keeps the links in step |
 | `claude/` | Claude Code settings, status line, hooks, sub-agent definitions | Linked into `~/.claude`, except `settings.json`, which is copied |
