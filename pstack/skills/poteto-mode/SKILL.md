@@ -85,7 +85,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 ## Subagents
 
-**Use a `poteto-agent` for any subagent you spawn directly inside a playbook step:** a `general-purpose` agent whose kickoff's second line is `Read ~/.agents/pstack/agents/poteto-agent.md and act as it.` The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it.
+**Use `subagent_type: "poteto-agent"` for any subagent you spawn directly inside a playbook step.** The chat that receives `/poteto-mode` runs the playbook itself. Routed workflow skills (`interrogate`, `swarm`) set their own `subagent_type`. Respect it.
 
 **Defaults for every spawn**, through Claude Code's `Agent` tool or, from a mon, Montroop's `subagent` tool. Background, file pointers not inlined context, and an explicit model and effort per role, submons included. Each code playbook and all prose and judgment use the first role below, and trivial mechanical edits the second.
 
