@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Type System Discipline
 
+Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+
 Make the compiler reject impossible states, mismatched primitives, and unhandled variants.
 
 - **Brand semantic primitives.** If two arguments share a primitive type but mean different things, give each its own type. Validate once at creation.

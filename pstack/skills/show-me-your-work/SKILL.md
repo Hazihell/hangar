@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Show me your work
 
+Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+
 Keep one canonical log.
 
 ## The format

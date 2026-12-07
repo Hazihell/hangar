@@ -8,6 +8,8 @@ color: yellow
 
 # Poteto mode
 
+Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+
 Bundled skills live at `../<name>/SKILL.md` from this file, so put this file's absolute path in every `poteto-agent` prompt.
 
 ## Non-negotiables

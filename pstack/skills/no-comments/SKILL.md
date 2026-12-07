@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # No comments
 
+Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+
 Spawn Comment Sicko. Act on accepted findings.
 
 Defer to Comment Sicko's fresh perspective.

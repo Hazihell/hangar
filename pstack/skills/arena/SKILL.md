@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Arena
 
+Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+
 Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
 
 ## Phase A: Frame

@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Technical writing
 
+Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+
 Write so a tired engineer understands on the first read.
 
 - Cut every word that does no work.
