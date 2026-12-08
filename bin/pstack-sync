@@ -242,6 +242,9 @@ sync() {
     say "  (an older commit: these upstream commits are undone)"
     git -C "$UPSTREAM_GIT" log --format='  %h %s' "$NEW_SHA..$old_sha" -- $(manifest paths) | head -40
   fi
+  if wgit diff --quiet upstream~1 new-upstream; then
+    say "  none: $(git -C "$UPSTREAM_GIT" rev-list --count "$old_sha..$NEW_SHA" 2>/dev/null || echo some) upstream commit(s), all outside $(manifest paths)"
+  fi
   wgit diff --stat=100 upstream~1 new-upstream | short_stat
 
   if [ "${#conflicts[@]}" -gt 0 ]; then
@@ -278,8 +281,8 @@ sync() {
   install_tree
   rm -rf "$WORK" "$fresh"
   git -C "$REPO" add -A -N -- pstack pstack-src >/dev/null 2>&1 || true
-  git -C "$REPO" diff --stat=100 -- pstack | short_stat
-  say "Layer refreshed in pstack-src/layer/ ($(git -C "$REPO" diff --name-only -- pstack-src/layer | wc -l) patch file(s) re-exported)."
+  if git -C "$REPO" diff --quiet -- pstack; then say "  nothing"; else git -C "$REPO" diff --stat=100 -- pstack | short_stat; fi
+  say "Layer refreshed in pstack-src/layer/ ($(git -C "$REPO" diff --name-only -- pstack-src/layer | wc -l) patch file(s) changed by the re-export)."
   say "Review with git diff, then commit pstack-src/ and pstack/ together."
 }
 
