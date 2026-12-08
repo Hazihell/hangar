@@ -92,6 +92,7 @@ link_skills() {
       if diff -r -q "$link" "$d" >/dev/null; then rm -rf "$link"; else say "  skills/$name is a folder of its own that differs from pstack's; left as is"; continue; fi
     fi
     ln -s "../pstack/skills/$name" "$link"
+    say "  linked skills/$name"
   done
   for link in "$REPO"/skills/*; do
     [ -L "$link" ] || continue
@@ -260,9 +261,9 @@ sync() {
   rm -rf "$VENDOR"; mkdir -p "$VENDOR"; cp -a "$fresh/." "$VENDOR/"
   sed -i "s/^commit=.*/commit=$NEW_SHA/" "$MANIFEST"
   export_layer
+  say "Rebuild changed in pstack/:"
   install_tree
   rm -rf "$WORK" "$fresh"
-  say "Rebuild changed in pstack/:"
   git -C "$REPO" add -A -N -- pstack pstack-src >/dev/null 2>&1 || true
   git -C "$REPO" diff --stat=100 -- pstack | tail -n 25 | sed 's/^/  /'
   say "Layer refreshed in pstack-src/layer/ ($(git -C "$REPO" diff --name-only -- pstack-src/layer | wc -l) patch file(s) re-exported)."
