@@ -1,0 +1,30 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: fix(pstack): a delegate that commits runs deslop first
+
+The lead runs deslop over the diff before each commit, per poteto-mode's
+Before commit trigger. When the lead delegates implementation, the delegate
+makes the commits, and worker.md tells it that the bar in its kickoff is the
+whole bar and to add no check above it. Kickoffs state the goal and the task,
+not the commit bar, so delegated work reaches its first commit without the
+deslop pass. The Starting any agent trigger now puts that pass into the bar
+of a kickoff for work the agent will commit.
+
+Evidence: EVIDENCE-KICKOFF
+---
+ pstack/skills/poteto-mode/SKILL.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index 8d3e3e9..33d91e7 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -17,7 +17,7 @@ The Principles section below grounds every trigger. In your reply, name each pri
+ The remaining triggers live only here:
+ 
+ - First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
+-- Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
++- Starting any agent, whether a Task subagent or a Project worker → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`. When the agent will commit, its bar includes the **deslop** pass over its diff before each commit, because the bar in a kickoff is the whole bar.
+ - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
