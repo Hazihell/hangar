@@ -69,9 +69,12 @@ elif raw=$(gh pr list --author "@me" --state all --limit 1000 \
 fi
 [ -s "$prs" ] || echo "[]" > "$prs"
 
-# Transcripts: Claude Code keeps each working directory's chats in
-# <config>/projects/<path with / and . turned into ->/.
+# Transcripts: Claude Code keeps the chats started in a folder in
+# <config>/projects/<the folder's path, each character other than a letter or
+# digit turned into ->/, where <config> is $CLAUDE_CONFIG_DIR or ~/.claude.
 projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+chats_of() { printf '%s/%s' "$projects" "$(printf '%s' "$1" | sed 's#[^a-zA-Z0-9]#-#g')"; }
+transcripts=$(chats_of "$main_wt")
 now=$(date +%s)
 
 echo "# base: $base"
@@ -108,15 +111,15 @@ git worktree list --porcelain | awk '/^worktree /{print $2}' | while read -r wt;
 		'.[] | select(.head==$b) | "#\(.number)/\(.state)"' "$prs" 2>/dev/null | head -1)
 	[ -z "$pr" ] && pr="-"
 
-	# Most recent chat that ran in this worktree.
+	# Most recent chat started in this worktree, or started in the main one and
+	# operating in this one. Match path followed by "/" or a quote so glint-482
+	# does not match glint-482-r37.
 	last="-"; last_ts=0
-	transcripts="$projects/$(printf '%s' "$wt" | sed 's#[/.]#-#g')"
-	if [ -d "$transcripts" ]; then
-		f=$(find "$transcripts" -name '*.jsonl' 2>/dev/null \
-			| xargs stat "${stat_fmt[@]}" 2>/dev/null | sort -rn | head -1)
-		if [ -n "$f" ]; then last_ts=$(echo "$f" | awk '{print $1}')
-			last=$(fmt_day "$last_ts" 2>/dev/null); fi
-	fi
+	f=$( { find "$(chats_of "$wt")" -maxdepth 1 -name '*.jsonl' 2>/dev/null
+		[ -d "$transcripts" ] && grep -rlF --include='*.jsonl' -e "${wt}/" -e "${wt}\"" "$transcripts" 2>/dev/null; } \
+		| xargs stat "${stat_fmt[@]}" 2>/dev/null | sort -rn | head -1)
+	if [ -n "$f" ]; then last_ts=$(echo "$f" | awk '{print $1}')
+		last=$(fmt_day "$last_ts" 2>/dev/null); fi
 	recent=$([ "$last_ts" -gt 0 ] 2>/dev/null && [ $(( (now - last_ts) / 86400 )) -le 4 ] && echo yes || echo no)
 
 	case "$dirty" in wip:*) bucket=hold-wip ;; *)

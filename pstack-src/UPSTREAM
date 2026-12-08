@@ -1,0 +1,3 @@
+repo=https://github.com/cursor/plugins
+commit=eb55343ae3a4756eb49fee9367d1e870992414b4
+paths=pstack scripts/generate-pstack-harness-trees.mjs cursor-team-kit/skills/deslop

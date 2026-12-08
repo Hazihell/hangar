@@ -1,0 +1,50 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): ship a Claude-only models rule with every effort capped
+ at high
+
+pstack's skills read each role's model from a rule that /setup-pstack writes after
+detecting the session's models and asking for a budget. This stack ships that rule
+instead, at rules/pstack-models.md in the tree, so every machine and every Montroop
+session runs the same roles:
+
+- Claude models only. The panel seat that upstream gives Gemini runs on the parent
+  model (inherit-parent), as upstream's Claude Code adapter maps it, and the
+  cross-judge pool lists Fable then Opus.
+- Every effort is at most `high`: the upstream `xhigh` defaults become `high`, and
+  the roles already at `high` stay there.
+
+The shape (comment lines, `# defaults: 3`, one line per role) is the one
+/setup-pstack writes, so the skills read it unchanged.
+
+Evidence: correctness and the operator's policy. A model value Claude Code cannot
+use does not fail: it falls back. A probe agent whose file says
+`model: claude-opus-5-5-xhigh-fast` (an upstream default slug) ran on
+claude-opus-5, an older model, with "This agent switched to Opus 5 because its
+earlier model could not be used" (Claude Code 2.1.337, 2026-12-08). Values in this
+rule are the Agent tool's own `model` and `effort` values, which it accepts as is.
+---
+ pstack/rules/pstack-models.md | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+ create mode 100644 pstack/rules/pstack-models.md
+
+diff --git a/pstack/rules/pstack-models.md b/pstack/rules/pstack-models.md
+new file mode 100644
+index 0000000..ce558da
+--- /dev/null
++++ b/pstack/rules/pstack-models.md
+@@ -0,0 +1,14 @@
++# pstack model configuration. One line per role. Delete a line to fall back to the skill default.
++# This stack runs Claude models only, each at effort `high` at most: no Gemini or other vendor, never `xhigh` or `max`.
++# A value is `<model> <effort>`, the Agent tool's `model` and `effort`. `inherit-parent` or `auto`: the role runs on the parent chat model (omit `model` and spawn `general-purpose`). Alias entries in a panel list still count toward its fan-out.
++# defaults: 3
++# budget: large, every effort capped at high
++feature, refactoring: opus high
++bug-fix: opus high
++perf-issue: opus high
++hillclimb: opus high
++judgment and prose: opus high
++arena runners: fable high, opus high, inherit-parent
++arena cross-judge pool: fable high, opus high
++swarm workers: opus high
++interrogate reviewers: fable high, opus high, inherit-parent

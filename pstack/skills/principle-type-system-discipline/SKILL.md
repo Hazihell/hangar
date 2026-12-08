@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Type System Discipline
 
-Run another skill this one calls for, by slash command or bold name, by reading `~/.agents/skills/<name>/SKILL.md` and following it. Claude Code's Skill tool refuses these skills.
+Read the adapter, `~/.agents/pstack/docs/harness/montroop.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code and Montroop.
 
 Make the compiler reject impossible states, mismatched primitives, and unhandled variants.
 

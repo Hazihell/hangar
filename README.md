@@ -7,7 +7,7 @@ The repo is cloned to `~/.agents` on each machine, because Codex and the skills 
 | Folder | What it holds | How it reaches the tools |
 | --- | --- | --- |
 | `skills/` | All skills, mine and installed ones; `.skill-lock.json` records where installed ones came from | `~/.claude/skills` links here; Codex reads `~/.agents/skills` directly |
-| `pstack/` | [pstack](https://github.com/cursor/plugins/tree/main/pstack), agent workflow skills vendored from upstream with `git subtree` and edited in place | Every pstack skill is linked into `skills/`; all are user-invoked (`disable-model-invocation: true`), so agents load them only when asked or pointed to them. `bin/pstack-sync` pulls newer upstream versions and keeps the links in step |
+| `pstack/` | [pstack](https://github.com/cursor/plugins/tree/main/pstack), agent workflow skills, built from upstream plus a layer of our changes kept in `pstack-src/` (its README explains both). Generated: change `pstack-src/`, never `pstack/` | Every pstack skill is linked into `skills/`, its agents into `claude/agents/`; most are user-invoked (`disable-model-invocation: true`), so agents load them only when asked or pointed to them. `bin/pstack-sync` builds it, pulls newer upstream versions and keeps the links in step |
 | `claude/` | Claude Code settings, status line, hooks, sub-agent definitions | Linked into `~/.claude`, except `settings.json`, which is copied |
 | `dashboard/` | Dashboard server, page and Mac reporter | Linux user service; launchd reporter on the Mac |
 | `bin/hangar` | The command below | Linked to `~/.local/bin/hangar` |
@@ -28,7 +28,7 @@ hangar outdated  # which of those have a newer version (the Dashboard shows the 
 hangar update claude gh   # just those; ids: t3 claude codex gh tea hangar
 hangar rc add ~/Dev/x     # serve a folder through Claude's Remote Control; also: rc remove, rc list
 tests/sync-tests.sh   # after changing bin/hangar: tests it in scratch home folders
-bin/pstack-sync       # merge the newest upstream pstack, then check it; --check only checks
+bin/pstack-sync       # pull the newest upstream pstack and re-apply our layer; --check only checks
 ```
 
 Edit skills in place; git history keeps every earlier version. Remove an installed skill with `npx skills remove <name> -g` so its lockfile entry goes too, then sync. After `hangar update`, check `git diff` before syncing, since an upstream skill update overwrites local edits to that skill.

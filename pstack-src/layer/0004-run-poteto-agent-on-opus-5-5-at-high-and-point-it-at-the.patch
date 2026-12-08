@@ -1,0 +1,58 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: fix(pstack): run poteto-agent on Opus 5.5 at high and point it at the
+ installed skill
+
+The agent file is Cursor's: `model: claude-opus-5-5-xhigh-fast`, and a delegate
+spawned without a path searches ~/.cursor/plugins for poteto-mode's SKILL.md.
+In Claude Code neither works:
+
+- a model value Claude Code cannot use falls back. A probe agent with that exact
+  line, spawned without `model`, ran on claude-opus-5 (not 5.5) and printed "This
+  agent switched to Opus 5 because its earlier model could not be used". The
+  frontmatter becomes `model: opus` and `effort: high`; the probe's `effort: low`
+  agent ran at effort low, so Claude Code reads that field;
+- ~/.cursor/plugins does not exist; the skill is at
+  ~/.agents/pstack/skills/poteto-mode/SKILL.md.
+
+The adapter's row for the agent's model line now says what the file holds, and
+still asks for `model` and `effort` on every spawn so each role keeps its line.
+
+Evidence: correctness. Probe on Claude Code 2.1.337, 2026-12-08: two agents
+spawned without `model`; the Cursor-slug agent's transcript shows model
+claude-opus-5 after the fallback notice, the `effort: low` agent's shows effort low.
+---
+ pstack/agents/poteto-agent.md   | 5 +++--
+ pstack/docs/harness/montroop.md | 2 +-
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/pstack/agents/poteto-agent.md b/pstack/agents/poteto-agent.md
+index 801b01c..f90c7c4 100644
+--- a/pstack/agents/poteto-agent.md
++++ b/pstack/agents/poteto-agent.md
+@@ -2,9 +2,10 @@
+ name: poteto-agent
+ description: Delegate subagent for code-writing and helper tasks spawned during a `/poteto-mode` run. Use for delegates, not as the runner for `/poteto-mode` itself. Spawn a fresh `poteto-agent` for each new task, and resume one only in the strict cases that poteto-mode's Subagents section names. Reads the `poteto-mode` skill's `SKILL.md` in full before any work, including its inline Principles index. Substituting `generalPurpose` skips that read and drifts.
+ is_background: true
+-model: claude-opus-5-5-xhigh-fast
++model: opus
++effort: high
+ ---
+ 
+ # Poteto subagent
+ 
+-You are operating as poteto-mode's full agent style. The chat that receives `/poteto-mode` owns the playbook, the todo list, and every Task spawn. You are one of its delegates. Read the `poteto-mode` skill's `SKILL.md` in full before doing any work, including its inline Principles index. Use the absolute path your parent gave you. With no path, before any other work, search `~/.cursor/plugins/` for a file whose path ends in `skills/poteto-mode/SKILL.md`. If more than one file matches, use the copy whose `.cursor-plugin/plugin.json` has the highest `version`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent. Navigate to a leaf `principle-*` skill whenever you apply that principle.
++You are operating as poteto-mode's full agent style. The chat that receives `/poteto-mode` owns the playbook, the todo list, and every Task spawn. You are one of its delegates. Read the `poteto-mode` skill's `SKILL.md` in full before doing any work, including its inline Principles index. Use the absolute path your parent gave you. With no path, use `~/.agents/pstack/skills/poteto-mode/SKILL.md`. Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent. If no such file exists, stop and tell your parent. Navigate to a leaf `principle-*` skill whenever you apply that principle.
+diff --git a/pstack/docs/harness/montroop.md b/pstack/docs/harness/montroop.md
+index 27f3c75..5898cd9 100644
+--- a/pstack/docs/harness/montroop.md
++++ b/pstack/docs/harness/montroop.md
+@@ -19,7 +19,7 @@ pstack skills use Cursor names. This stack runs them in Claude Code sessions: a
+ | --- | --- |
+ | `subagent_type: generalPurpose` | `subagent_type: "general-purpose"` |
+ | `poteto-agent`, `comment-sicko` | `subagent_type: "poteto-agent"`, `subagent_type: "comment-sicko"`. They are user agents from `<pstack>/agents/`, so their names have no `pstack:` prefix. If the session's agent list lacks one, spawn `general-purpose` and open its brief with "Read `<pstack>/agents/<name>.md` and act as that agent." |
+-| The `model:` line in `poteto-agent`'s file | It holds a Cursor slug. Pass `model` and `effort` on every `Agent` call that spawns `poteto-agent`, mapped with the Models table, so that slug never reaches the API. |
++| The `model:` line in `poteto-agent`'s file | The installed file runs it on `opus` at `high`. Pass `model` and `effort` on every `Agent` call that spawns `poteto-agent` anyway, from the role's line, so each role gets its own model. |
+ | `readonly: true` | `subagent_type: "Explore"`. It keeps `Bash`, so the brief also says "do not edit files", and you check `git status` afterward. |
+ | `readonly: false` | `general-purpose`. It keeps the session's MCP servers. |
+ | `environment: "cloud"` | `isolation: "worktree"`. Name the branch or commit the worker checks out. |

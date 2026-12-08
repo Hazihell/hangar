@@ -1,226 +1,290 @@
 #!/usr/bin/env bash
-# Vendor pstack (github.com/cursor/plugins, folder pstack/) into pstack/ and keep it current.
+# Build pstack/ from upstream pstack plus this repo's layer of changes, and pull newer upstream versions.
 #
-#   bin/pstack-sync [<upstream commit>]   add or update pstack/ from that commit (default: upstream main)
-#   bin/pstack-sync --check               only run the checks
+#   bin/pstack-sync [<ref>]            fetch upstream at <ref> (default: main), re-apply the layer, rebuild pstack/
+#   bin/pstack-sync --dry-run [<ref>]  the same, writing nothing: report what would conflict or change
+#   bin/pstack-sync --build            rebuild pstack/ from the vendored upstream and the layer
+#                   [--out <dir>] [--without 0007,0009]   build elsewhere, or without some changes (lab ablations)
+#   bin/pstack-sync --check            fail when pstack/ is not what --build makes
+#   bin/pstack-sync --edit <dir>       make <dir> a git repo: upstream, then one commit per layer change
+#   bin/pstack-sync --export <dir>     write the commits of an --edit repo back as the layer, then rebuild
 #
-# Every pstack skill is linked into skills/ (skills/<name> -> ../pstack/skills/<name>), so agents list
-# and load them like any other skill; a sync adds links for new upstream skills and removes links to
-# skills that are gone.
+# Layout (pstack-src/README.md has the details):
+#   pstack-src/UPSTREAM     upstream repo URL, pinned commit and the paths vendored from it
+#   pstack-src/upstream/    those paths at that commit, unedited
+#   pstack-src/layer/*.patch  our changes, applied in name order; each opens with its reason and evidence
+#   pstack/                 the built tree, generated: upstream's own harness-tree generator renders it
 #
-# pstack/ is a squashed `git subtree`. Local edits are ordinary commits on top of it, so an update is a
-# three-way merge: conflicts land only on lines that both upstream and this repo changed.
-# A file or folder that the last upstream version had and this repo removed was dropped on purpose and
-# stays dropped: an update removes whatever upstream changes or adds there.
-# PSTACK_UPSTREAM sets another clone URL or a local clone, which skips the download.
-#
-# The checks read only the text agents load (the .md files under pstack/skills and pstack/agents):
-#   leftovers  Cursor-only mechanics, models from other vendors, effort above high
-#   dropped    the name of a dropped skill or file
-#   links      a relative link, ~/.agents path, playbook, skill or slash command that leads nowhere
-#   skills/    a pstack skill without its link in skills/, or a link there to a pstack skill that is gone
+# PSTACK_UPSTREAM overrides the repo: another URL, or the path of a local clone (used as is, no fetch).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
-cd "$REPO"
-PREFIX=pstack
-UPSTREAM="${PSTACK_UPSTREAM:-https://github.com/cursor/plugins.git}"
-# Skills that pstack text may name but that live outside this repo: Claude Code's bundled ones and the
-# skills each machine provides itself.
-EXTERNAL_SKILLS="simplify browser capture"
-LEFTOVERS='cursor|xhigh|gemini|grok|codex|control-(ui|cli)|pstack-models|setup-pstack|AskQuestion|generalPurpose|cloud_base_branch|environment: "|agent-transcripts|bugbot|-fast\b|is_background|/visualize|plugins/cache|create-skill'
+SRC="$REPO/pstack-src"
+VENDOR="$SRC/upstream"
+LAYER="$SRC/layer"
+TREE="$REPO/pstack"
+MANIFEST="$SRC/UPSTREAM"
+# where upstream's generator, patched by the layer, writes the tree
+RENDERED="harness/pstack/montroop"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/pstack-upstream"
+export GIT_AUTHOR_NAME=pstack-sync GIT_AUTHOR_EMAIL=pstack-sync@localhost
+export GIT_COMMITTER_NAME=pstack-sync GIT_COMMITTER_EMAIL=pstack-sync@localhost
+export GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:00:00Z"
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'pstack-sync: %s\n' "$*" >&2; exit 1; }
+manifest() { sed -n "s/^$1=//p" "$MANIFEST"; }
 
-# The newest squash commit `git subtree` made for pstack/; its tree is that upstream version.
-last_squash() { git log --no-merges -1 --format=%H --grep="^git-subtree-dir: $PREFIX/*\$" HEAD; }
+# git in a work repo, quiet and independent of the user's git config
+wgit() { git -C "$WORK" -c core.autocrlf=false -c advice.detachedHead=false -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
 
-# Files (relative to pstack/) that the last upstream version had and HEAD lacks.
-dropped_files() {
-  local squash; squash="$(last_squash)"
-  [ -n "$squash" ] || return 0
-  comm -23 <(git ls-tree -r --name-only "$squash" | sort) <(git ls-tree -r --name-only "HEAD:$PREFIX" | sort)
+# A fresh git repo at $WORK whose first commit (tag `upstream`) holds the files in $1.
+new_work() {
+  rm -rf "$WORK"; mkdir -p "$WORK"
+  wgit init -q
+  cp -a "$1/." "$WORK/"
+  wgit add -A
+  wgit commit -q -m "upstream $(manifest commit)" --allow-empty
+  wgit tag upstream
 }
 
-# The same, with a folder gone entirely printed once, with a trailing slash.
-dropped() {
-  awk 'NR == FNR { have[$0] = 1; next }
-    { top = $0; d = $0
-      while (sub(/\/[^\/]*$/, "", d)) { if (d in have) break; top = d "/" }
-      print top }' \
-    <(git ls-tree -r -d --name-only "HEAD:$PREFIX") <(dropped_files) | sort -u
-}
-
-# Names agents could still cite: each dropped skill folder, and each other dropped file under skills/ or agents/.
-dropped_names() {
-  local skills; skills="$(dropped | sed -n 's|^skills/\([^/]*\)/$|\1|p')"
-  printf '%s\n' "$skills"
-  dropped_files | grep -E '^(skills|agents)/' | grep -vE "^skills/($(printf '%s' "$skills" | paste -sd'|' -))/" | sed 's|.*/||'
-}
-
-# Reads paths relative to pstack/ and prints those inside a dropped path ($1: the dropped list).
-in_dropped() {
-  awk 'NR == FNR { if ($0 != "") drop[++n] = $0; next }
-    { for (i = 1; i <= n; i++) { d = drop[i]
-        if ($0 == d || (substr(d, length(d)) == "/" && index($0, d) == 1)) { print; break } } }' \
-    <(printf '%s\n' "$1") -
-}
-
-loaded_text() { git ls-files -- "$PREFIX/skills/*.md" "$PREFIX/agents/*.md"; }
-
-skill_exists() {
-  local name="$1"
-  [ -f "$PREFIX/skills/$name/SKILL.md" ] || [ -f "skills/$name/SKILL.md" ] || [[ " $EXTERNAL_SKILLS " == *" $name "* ]]
-}
-
-check() {
-  local fails=0 files; files="$(loaded_text)"
-  [ -n "$files" ] || die "no pstack text found under $PREFIX/"
-
-  say "Leftovers"
-  local hits; hits="$(printf '%s\n' "$files" | xargs grep -nEi "$LEFTOVERS" || true)"
-  if [ -n "$hits" ]; then say "$hits"; fails=1; else say "  none"; fi
-
-  say "Dropped names"
-  local name out=""
-  while IFS= read -r name; do
-    [ -n "$name" ] || continue
-    out+="$(printf '%s\n' "$files" | xargs grep -nwF -- "$name" || true)"$'\n'
-  done < <(dropped_names | sort -u)
-  out="$(printf '%s' "$out" | sed '/^$/d' | sort -u)"
-  if [ -n "$out" ]; then say "$out"; fails=1; else say "  none"; fi
-
-  say "Links"
-  local f dir ref target bad=""
-  while IFS= read -r f; do
-    dir="$(dirname "$f")"
-    while IFS= read -r ref; do
-      [ -n "$ref" ] || continue
-      case "$ref" in *'<'*|*'*'*) continue ;; esac
-      case "$ref" in
-        '~/.agents/'*) target="$REPO/${ref#\~/.agents/}" ;;
-        /*) target="$ref" ;;
-        *) target="$dir/$ref" ;;
-      esac
-      [ -e "${target%%#*}" ] || bad+="$f: $ref"$'\n'
-    done < <({ grep -oE '\]\([^)[:space:]]+\)' "$f" | sed -E 's/^\]\(//; s/\)$//' | grep -vE '^([a-z]+:|#)' || true
-              grep -oE '~/\.agents/[^ `)"'"'"',;]+' "$f" | sed -E 's/[.:]$//' || true
-              grep -oE '`\.\./[a-z0-9-]+/[^`]*`' "$f" | tr -d '`' || true; })
-    while IFS= read -r ref; do
-      [ -n "$ref" ] || continue
-      [ -f "$PREFIX/skills/poteto-mode/playbooks/$ref" ] || bad+="$f: playbooks/$ref"$'\n'
-    done < <(grep -oE 'playbooks/[a-z0-9-]+\.md' "$f" | sed 's|^playbooks/||' || true)
-    while IFS= read -r ref; do
-      [ -n "$ref" ] || continue
-      ref="$(printf '%s' "$ref" | tr 'A-Z ' 'a-z-')"
-      [ -f "$PREFIX/skills/poteto-mode/playbooks/$ref.md" ] || bad+="$f: the $ref playbook"$'\n'
-    done < <(grep -oE '\*\*[A-Za-z -]+\*\* playbook' "$f" | sed -E 's/^\*\*//; s/\*\* playbook$//' || true)
-    while IFS= read -r ref; do
-      [ -n "$ref" ] || continue
-      skill_exists "$ref" || bad+="$f: skill $ref"$'\n'
-    done < <({ grep -oE '\*\*[a-z0-9-]+\*\* principle skill' "$f" | sed -E 's/^\*\*/principle-/; s/\*\* principle skill$//' || true
-              grep -oE '\*\*[a-z0-9-]+\*\* skill' "$f" | sed -E 's/^\*\*//; s/\*\* skill$//' || true
-              grep -oE '\*\*principle-[a-z0-9-]+\*\*' "$f" | tr -d '*' || true
-              grep -oE '`/[a-z][a-z0-9-]*`' "$f" | tr -d '`/' || true; })
-  done <<< "$files"
-  bad="$(printf '%s' "$bad" | sort -u)"
-  if [ -n "$bad" ]; then say "$bad"; fails=1; else say "  none"; fi
-
-  say "Skill links"
-  bad="$(link_problems)"
-  if [ -n "$bad" ]; then say "$bad"; fails=1; else say "  none"; fi
-
-  [ "$fails" = 0 ] && say "All checks pass" || { say "Checks failed"; return 1; }
-}
-
-# Each pstack skill missing its link in skills/, and each link there into pstack/skills that leads nowhere.
-link_problems() {
-  local d name l
-  for d in "$PREFIX"/skills/*/; do
-    name="$(basename "$d")"
-    [ "$(readlink "skills/$name" 2>/dev/null)" = "../$PREFIX/skills/$name" ] || say "  skills/$name: not linked to $PREFIX/skills/$name"
+# Apply every layer patch on top of HEAD; any failure is fatal (the layer was made against this upstream).
+# WITHOUT lists change numbers to leave out (an ablation build for the lab).
+WITHOUT=""
+apply_layer_clean() {
+  local p
+  for p in "$LAYER"/*.patch; do
+    [ -e "$p" ] || continue
+    case ",$WITHOUT," in *",$(basename "$p" | cut -c1-4),"*) say "  left out $(basename "$p")"; continue ;; esac
+    wgit am -q -k --keep-cr "$p" >/dev/null 2>&1 || { wgit am --abort >/dev/null 2>&1 || true; die "layer change $(basename "$p") does not apply to the vendored upstream; run --edit to repair it"; }
   done
-  for l in skills/*; do
-    [ -L "$l" ] && [[ "$(readlink "$l")" == "../$PREFIX/skills/"* ]] && [ ! -e "$l" ] && say "  $l: links to a pstack skill that is gone"
-  done
+}
+
+# Render the tree in $WORK with upstream's generator (as the layer patched it). Prints its FAIL lines.
+render() {
+  local out
+  if ! out="$(cd "$WORK" && node scripts/generate-pstack-harness-trees.mjs 2>&1)"; then
+    printf '%s\n' "$out" | sed 's/^/  /'
+    return 1
+  fi
+  [ -d "$WORK/$RENDERED" ] || { say "  the generator wrote no $RENDERED"; return 1; }
+  RENDER_NOTE="$out"
+}
+
+install_tree() {
+  mkdir -p "$TREE"
+  # node_modules: the PR watcher installs its dependencies next to itself, kept across rebuilds
+  rsync -a --delete --exclude node_modules --exclude .gitignore "$WORK/$RENDERED/" "$TREE/"
+  printf 'node_modules/\n.DS_Store\n' > "$TREE/.gitignore"
+  [ "$TREE" = "$REPO/pstack" ] && link_skills
   return 0
 }
 
-# Link every pstack skill into skills/ and drop links to pstack skills that are gone. A real folder with
-# a pstack skill's name is a clash for a person to settle, so it stops the run.
-link() {
-  local d name l
-  for l in skills/*; do
-    [ -L "$l" ] && [[ "$(readlink "$l")" == "../$PREFIX/skills/"* ]] && [ ! -e "$l" ] && git rm -q "$l"
-  done
-  for d in "$PREFIX"/skills/*/; do
-    name="$(basename "$d")"
-    if [ -L "skills/$name" ] || [ ! -e "skills/$name" ]; then
-      ln -sfn "../$PREFIX/skills/$name" "skills/$name"
-      git add "skills/$name"
-    else
-      die "skills/$name is a folder of this repo and a pstack skill; rename or drop one"
+# Every skill in the tree is linked into skills/ (skills/<name> -> ../pstack/skills/<name>), so agents list
+# and load it like any other skill. A link to a skill the tree no longer has is removed. A real folder of
+# the same name is replaced only when it holds the same files.
+link_skills() {
+  local d name link
+  for d in "$TREE"/skills/*/; do
+    name="$(basename "$d")"; link="$REPO/skills/$name"
+    if [ -L "$link" ]; then [ "$(readlink "$link")" = "../pstack/skills/$name" ] || say "  skills/$name links elsewhere; left as is"; continue; fi
+    if [ -e "$link" ]; then
+      if diff -r -q "$link" "$d" >/dev/null; then rm -rf "$link"; else say "  skills/$name is a folder of its own that differs from pstack's; left as is"; continue; fi
     fi
+    ln -s "../pstack/skills/$name" "$link"
   done
+  for link in "$REPO"/skills/*; do
+    [ -L "$link" ] || continue
+    case "$(readlink "$link")" in ../pstack/skills/*) [ -e "$link" ] || { rm "$link"; say "  removed skills/$(basename "$link"): pstack no longer has it"; } ;; esac
+  done
+}
+
+# Fetch upstream at a ref into $1 (only the vendored paths). Sets NEW_SHA and UPSTREAM_GIT.
+fetch_upstream() {
+  local ref="$1" dest="$2" url paths
+  url="${PSTACK_UPSTREAM:-$(manifest repo)}"
+  read -r -a paths <<<"$(manifest paths)"
+  if [ -d "$url/.git" ] || [ -f "$url/HEAD" ]; then
+    UPSTREAM_GIT="$url"
+  else
+    UPSTREAM_GIT="$CACHE"
+    if [ ! -d "$CACHE" ]; then git clone -q --bare --filter=blob:none "$url" "$CACHE"; fi
+    git -C "$CACHE" fetch -q --filter=blob:none origin "+refs/heads/*:refs/heads/*" || die "fetch from $url failed"
+    git -C "$CACHE" rev-parse -q --verify "$ref^{commit}" >/dev/null || git -C "$CACHE" fetch -q --filter=blob:none origin "$ref" || die "no ref $ref at $url"
+  fi
+  NEW_SHA="$(git -C "$UPSTREAM_GIT" rev-parse --verify "$ref^{commit}" 2>/dev/null)" || NEW_SHA="$(git -C "$UPSTREAM_GIT" rev-parse --verify "origin/$ref^{commit}" 2>/dev/null)" || die "no commit $ref in $UPSTREAM_GIT"
+  mkdir -p "$dest"
+  git -C "$UPSTREAM_GIT" archive "$NEW_SHA" -- "${paths[@]}" | tar -x -C "$dest"
+}
+
+build() {
+  WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
+  new_work "$VENDOR"
+  apply_layer_clean
+  render || die "the generator failed"
+  if [ "${1:-}" = check ]; then
+    local d
+    d="$(diff -r -q -x node_modules -x .gitignore "$WORK/$RENDERED" "$TREE" || true)"
+    if [ -n "$d" ]; then say "$d" | sed "s|$WORK/$RENDERED|built|; s|$TREE|pstack|" | head -20; die "pstack/ is out of date: run bin/pstack-sync --build"; fi
+    say "pstack/ matches upstream $(manifest commit | cut -c1-12) plus $(ls "$LAYER"/*.patch 2>/dev/null | wc -l) layer changes"
+  else
+    install_tree
+    say "$RENDER_NOTE"
+    say "pstack/ rebuilt from upstream $(manifest commit | cut -c1-12) plus $(ls "$LAYER"/*.patch 2>/dev/null | wc -l) layer changes"
+  fi
+}
+
+# Write the commits after tag `upstream` in $WORK as the layer, named NNNN-<subject slug>.patch.
+export_layer() {
+  local tmp n=0 f subj
+  tmp="$(mktemp -d)"
+  wgit format-patch -q -k --no-signature --zero-commit -C --find-copies-harder -o "$tmp" upstream..HEAD
+  rm -f "$LAYER"/*.patch; mkdir -p "$LAYER"
+  for f in "$tmp"/*.patch; do
+    [ -e "$f" ] || continue
+    n=$((n + 1))
+    subj="$(sed -n 's/^Subject: //p' "$f" | head -1)"
+    subj="$(printf '%s' "$subj" | tr 'A-Z' 'a-z' | sed -E 's/^[a-z]+(\([^)]*\))?: //; s/[^a-z0-9]+/-/g; s/^-|-$//g' | cut -c1-60 | sed 's/-$//')"
+    # the From line carries no information once --zero-commit zeroes the hash; a fixed author and date
+    # keep the files stable and free of whoever made the commit
+    sed '1{/^From 0\{40\}/d}; s/^From: .*/From: pstack layer <pstack-layer@localhost>/; s/^Date: .*/Date: Sat, 1 Jan 2000 00:00:00 +0000/' "$f" \
+      > "$LAYER/$(printf '%04d' "$n")-$subj.patch"
+  done
+  rm -rf "$tmp"
+}
+
+edit() {
+  WORK="$1"
+  [ ! -e "$WORK" ] || [ -z "$(ls -A "$WORK")" ] || die "$WORK exists and is not empty"
+  new_work "$VENDOR"
+  apply_layer_clean
+  say "$WORK: tag 'upstream' is upstream $(manifest commit | cut -c1-12), then one commit per layer change."
+  say "Edit with ordinary commits (git commit --fixup, git rebase -i upstream); each commit message is that change's header."
+  say "Then: bin/pstack-sync --export $WORK"
+}
+
+export_cmd() {
+  WORK="$1"
+  wgit rev-parse -q --verify upstream >/dev/null || die "$WORK has no 'upstream' tag; make it with --edit"
+  [ -z "$(wgit status --porcelain)" ] || die "$WORK has uncommitted changes"
+  export_layer
+  say "layer: $(ls "$LAYER"/*.patch | wc -l) changes written to pstack-src/layer/"
+  build
+}
+
+# Report the conflict markers of the files git am left unmerged, one line per hunk.
+report_conflicts() {
+  local f lines
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    lines="$(grep -n '^<<<<<<< ' "$WORK/$f" | cut -d: -f1 | while read -r s; do e="$(awk -v s="$s" 'NR > s && /^>>>>>>> / { print NR; exit }' "$WORK/$f")"; printf '%s-%s ' "$s" "$e"; done)"
+    say "    $f: conflict at lines ${lines% }"
+  done < <(wgit diff --name-only --diff-filter=U)
 }
 
 sync() {
-  local want="${1:-HEAD}"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "commit your changes first"
-  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT   # global: the trap runs after this function returns
-  say "Cloning $UPSTREAM"
-  git clone -q "$UPSTREAM" "$tmp/up"
-  local rev split; rev="$(git -C "$tmp/up" rev-parse --verify "$want^{commit}")" || die "no commit $want upstream"
-  say "Splitting $PREFIX/ out of upstream ${rev:0:12}"
-  split="$(git -C "$tmp/up" subtree split -q -P "$PREFIX" "$rev")"
-  git -C "$tmp/up" branch -q -f pstack-split "$split"
+  local ref="$1" dry="$2" old_sha p name out status=0 conflicts=() merged=()
+  old_sha="$(manifest commit)"
+  WORK="$(mktemp -d "${TMPDIR:-/tmp}/pstack-sync.XXXXXX")"
+  local fresh; fresh="$(mktemp -d)"
+  fetch_upstream "$ref" "$fresh"
+  say "Upstream: $(manifest repo) ${old_sha:0:12} -> ${NEW_SHA:0:12} ($ref)"
 
-  if [ ! -d "$PREFIX" ]; then
-    git subtree add -q --prefix="$PREFIX" --squash -m "chore(pstack): add pstack from cursor/plugins ${rev:0:12}" "$tmp/up" pstack-split
-    link
-    git diff --cached --quiet || git commit -q -m "chore(pstack): link pstack skills into skills/"
-    say "Added $PREFIX/ at upstream ${rev:0:12}"
-    return
+  # old upstream first, so git am -3 finds every blob the patches were made against
+  new_work "$VENDOR"
+  apply_layer_clean
+  wgit checkout -q -b new upstream
+  wgit rm -q -r --cached . >/dev/null
+  find "$WORK" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+  cp -a "$fresh/." "$WORK/"
+  wgit add -A
+  wgit commit -q --allow-empty -m "upstream $NEW_SHA"
+  wgit tag -f upstream >/dev/null
+  wgit tag new-upstream
+
+  say ""
+  say "Layer:"
+  for p in "$LAYER"/*.patch; do
+    [ -e "$p" ] || continue
+    name="$(basename "$p")"
+    if out="$(wgit am -3 -k --keep-cr "$p" 2>&1)"; then
+      if printf '%s' "$out" | grep -q "3-way merge"; then say "  merged  $name (3-way)"; merged+=("$name"); else say "  clean   $name"; fi
+    else
+      say "  CONFLICT $name"
+      conflicts+=("$name")
+      if [ -n "$(wgit diff --name-only --diff-filter=U)" ]; then
+        report_conflicts
+      else
+        printf '%s\n' "$out" | grep -E '^(error|fatal):' | grep -v 'patch does not apply\|Did you hand edit' | sed 's/^/    /'
+      fi
+      wgit am --skip >/dev/null 2>&1 || wgit am --abort >/dev/null 2>&1 || true
+    fi
+  done
+
+  say ""
+  say "Upstream changes in the vendored paths:"
+  if git -C "${UPSTREAM_GIT}" merge-base --is-ancestor "$old_sha" "$NEW_SHA" 2>/dev/null; then
+    git -C "$UPSTREAM_GIT" log --format='  %h %s' "$old_sha..$NEW_SHA" -- $(manifest paths) | head -40
+  elif git -C "${UPSTREAM_GIT}" merge-base --is-ancestor "$NEW_SHA" "$old_sha" 2>/dev/null; then
+    say "  (an older commit: these upstream commits are undone)"
+    git -C "$UPSTREAM_GIT" log --format='  %h %s' "$NEW_SHA..$old_sha" -- $(manifest paths) | head -40
   fi
+  wgit diff --stat=100 upstream~1 new-upstream | tail -n 25 | sed 's/^/  /'
 
-  local squash drops; squash="$(last_squash)"; [ -n "$squash" ] || die "$PREFIX/ has no git subtree history"
-  drops="$(dropped)"
-  local merged=1
-  git subtree pull -q --prefix="$PREFIX" --squash -m "chore(pstack): sync pstack to cursor/plugins ${rev:0:12}" "$tmp/up" pstack-split || merged=0
-  [ "$merged" = 1 ] || git rev-parse -q --verify MERGE_HEAD >/dev/null || die "git subtree pull failed before merging"
-
-  local redrop; redrop="$(git ls-files -- "$PREFIX" | sed "s|^$PREFIX/||" | sort -u | in_dropped "$drops")"
-  if [ -n "$redrop" ]; then
-    say "Kept dropped upstream paths out:"
-    awk 'NR == FNR { if ($0 != "") drop[++n] = $0; next }
-      { for (i = 1; i <= n; i++) if ($0 == drop[i] || index($0, drop[i]) == 1) { hit[drop[i]] = 1; break } }
-      END { for (d in hit) print "  " d }' <(printf '%s\n' "$drops") <(printf '%s\n' "$redrop") | sort
-    printf '%s\n' "$redrop" | sed "s|^|$PREFIX/|" | git rm -q -f --pathspec-from-file=-
-  fi
-
-  local added; added="$(comm -13 <(git ls-tree -r --name-only "$squash" | sort) <(git ls-tree -r --name-only "$split" | sort) | grep -vxFf <(printf '%s\n' "$redrop" | sed '/^$/d') || true)"
-  if [ -n "$added" ]; then
-    say "New upstream files; keep, adapt or drop each:"
-    printf '%s\n' "$added" | sed "s|^|  $PREFIX/|"
-  fi
-
-  local conflicts; conflicts="$(git diff --name-only --diff-filter=U)"
-  if [ -n "$conflicts" ]; then
-    say "Conflicts, on lines both upstream and this repo changed:"
-    printf '%s\n' "$conflicts" | sed 's/^/  /'
-    say "Resolve them, run 'git commit', then 'bin/pstack-sync --check'."
+  if [ "${#conflicts[@]}" -gt 0 ]; then
+    say ""
+    say "${#conflicts[@]} layer change(s) conflict with upstream ${NEW_SHA:0:12}: ${conflicts[*]}"
+    say "Nothing was written. To resolve, in $WORK (new upstream, the clean changes applied):"
+    say "  git -C $WORK am -3 -k $LAYER/<change>.patch, fix the files, git -C $WORK am --continue, for each change above"
+    say "  then: bin/pstack-sync --export $WORK, and set commit=$NEW_SHA in pstack-src/UPSTREAM"
     exit 1
   fi
-  link
-  if [ "$merged" = 0 ]; then git commit -q --no-edit
-  elif [ -n "$redrop" ] || ! git diff --cached --quiet; then git commit -q --amend --no-edit; fi
-  say "Synced $PREFIX/ to upstream ${rev:0:12}"
-  check
+
+  say ""
+  if ! render; then
+    say "The generator rejects the result (above): the Montroop adapter or a layer change needs updating."
+    say "Fix it in $WORK (bin/pstack-sync --export $WORK after setting commit=$NEW_SHA in pstack-src/UPSTREAM)."
+    exit 1
+  fi
+  say "Generator: $RENDER_NOTE"
+
+  if [ "$dry" = 1 ]; then
+    local d
+    d="$(diff -r -q -x node_modules -x .gitignore "$TREE" "$WORK/$RENDERED" | sed "s|$WORK/$RENDERED|new|; s|$TREE|pstack|" || true)"
+    say "Rebuild would change $(printf '%s' "$d" | grep -c . || true) file(s) in pstack/:"
+    printf '%s\n' "$d" | sed -E 's/^Files pstack\/(.*) and new.* differ$/  M \1/; s/^Only in pstack(.*): (.*)$/  D \1\/\2/; s/^Only in new(.*): (.*)$/  A \1\/\2/' | sed 's|  \([MDA]\) /|  \1 |' | head -40
+    say "Dry run: nothing written. Work repo: $WORK"
+    return 0
+  fi
+
+  rm -rf "$VENDOR"; mkdir -p "$VENDOR"; cp -a "$fresh/." "$VENDOR/"
+  sed -i "s/^commit=.*/commit=$NEW_SHA/" "$MANIFEST"
+  export_layer
+  install_tree
+  rm -rf "$WORK" "$fresh"
+  say "Rebuild changed in pstack/:"
+  git -C "$REPO" add -A -N -- pstack pstack-src >/dev/null 2>&1 || true
+  git -C "$REPO" diff --stat=100 -- pstack | tail -n 25 | sed 's/^/  /'
+  say "Layer refreshed in pstack-src/layer/ ($(git -C "$REPO" diff --name-only -- pstack-src/layer | wc -l) patch file(s) re-exported)."
+  say "Review with git diff, then commit pstack-src/ and pstack/ together."
 }
 
 case "${1:-}" in
-  --check) check ;;
-  -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
-  *) sync "${1:-}" ;;
+  --build)
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --out) TREE="$(mkdir -p "$2" && cd "$2" && pwd)"; shift 2 ;;
+        --without) WITHOUT="$2"; shift 2 ;;
+        *) die "unknown --build option $1" ;;
+      esac
+    done
+    build ;;
+  --check) build check ;;
+  --edit) [ -n "${2:-}" ] || die "usage: --edit <dir>"; edit "$2" ;;
+  --export) [ -n "${2:-}" ] || die "usage: --export <dir>"; export_cmd "$(cd "$2" && pwd)" ;;
+  --dry-run) sync "${2:-main}" 1 ;;
+  -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -*) die "unknown option $1" ;;
+  *) sync "${1:-main}" 0 ;;
 esac
