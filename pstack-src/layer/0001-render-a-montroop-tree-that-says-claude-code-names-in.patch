@@ -1,0 +1,502 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): render a Montroop tree that says Claude Code names in
+ the skills themselves
+
+Upstream renders its Claude Code tree by putting one line into every SKILL.md that uses a
+Cursor name, telling the session to read an adapter doc that maps those names. A session
+then has to read and apply a second document before it can follow any skill, and the
+upstream adapter names `pstack:poteto-agent`, which exists only in a plugin install.
+
+This change keeps upstream's generator and its checks (skill names, link rewriting,
+dangling links, manifests, --check) and replaces the adapter with build input that never
+reaches the tree:
+
+- pstack/docs/harness/montroop.mjs: ordered rewrite rules from Cursor names and sentences
+  to what a Montroop Claude Code session runs (subagent types, worktree isolation instead
+  of cloud agents, background shell commands instead of /loop, Claude Code transcript
+  paths, the todo tools with a checklist fallback, the model family check for judges),
+  and the skills left out of the tree.
+- pstack/rules/pstack-models.md: the model and effort per role, Claude models only and
+  never above effort high, written into the skills that name each role.
+
+The build fails when a rule matches nothing, which is how a pull reports upstream text
+that changed under a rule, and when a rendered skill or agent still says a Cursor name,
+reported as file:line. A skill that names another skill gets one line on running it by
+path, since pstack skills are hidden from the Skill tool.
+
+Three skills drive Cursor itself and stay out of the tree: setup-pstack writes Cursor's
+always-applied models rule, which the build-time models rule replaces; poteto-help
+answers questions about the Cursor plugin, its Custom Modes and Cursor built-ins;
+make-bot-ui wakes a Cursor Automations routine through its api2.cursor.sh webhook. They
+are left out at build time rather than deleted, so upstream edits to them never conflict.
+
+Evidence: EVIDENCE-RENDER
+---
+ pstack/docs/harness/montroop.mjs          | 298 ++++++++++++++++++++++
+ pstack/rules/pstack-models.md             |  15 ++
+ scripts/generate-pstack-harness-trees.mjs |  69 +++--
+ 3 files changed, 362 insertions(+), 20 deletions(-)
+ create mode 100644 pstack/docs/harness/montroop.mjs
+ create mode 100644 pstack/rules/pstack-models.md
+
+diff --git a/pstack/docs/harness/montroop.mjs b/pstack/docs/harness/montroop.mjs
+new file mode 100644
+index 0000000..e20de63
+--- /dev/null
++++ b/pstack/docs/harness/montroop.mjs
+@@ -0,0 +1,298 @@
++// Build input for scripts/generate-pstack-harness-trees.mjs: how the Montroop tree rewrites the Cursor names in pstack's
++// skills and agents, so a session reads what it can run inside the skill it is following. Nothing here reaches the tree.
++//
++// A rule is { from, to, file? }. `from` is literal text or a global regex, `to` the text or a function of the match, and
++// `file` limits the rule to one tree path. Rules run in order, so a rule for a whole sentence comes before a rule for a
++// name inside it. `{{role}}` in `to` becomes that role's line in rules/pstack-models.md. A rule that matches nothing fails
++// the build: upstream changed that text, so rewrite the rule for the new text.
++
++// Claude Code keeps a session's transcript at <config>/projects/<slug>/<session>.jsonl and its subagents' transcripts
++// under <slug>/<session>/subagents/. Montroop sets CLAUDE_CONFIG_DIR for each account.
++const TRANSCRIPTS =
++  "`<config>/projects/<slug>/` (`<config>` is `$CLAUDE_CONFIG_DIR`, or `~/.claude` when it is unset, and `<slug>` is the workspace path with every character other than a letter or digit turned into `-`)";
++const ALL_TRANSCRIPTS = "`<config>/projects/*/`";
++const FAMILY = "Fable is one model family, and Opus, Sonnet and Haiku are the other";
++const VERIFY_SURFACE = "the repo's `verify-<app>` skill when it has one, otherwise a headless browser for a UI and a scripted run for a CLI";
++const WORKTREE_AGENT = "a background `poteto-agent` in its own worktree (`isolation: \"worktree\"`)";
++const BACKGROUND_WAKE = "a background shell command (`run_in_background: true`), which wakes you when it exits";
++// Claude Code offers TaskCreate and TaskUpdate, often as deferred tools, or TodoWrite on older versions, and a session
++// may have neither, so the list falls back to a checklist the user can see.
++const TODO =
++  "Keep it with `TaskCreate`, one task per entry, and mark each entry done with `TaskUpdate` as it finishes. When those two are deferred tools, load them first with `ToolSearch` and `select:TaskCreate,TaskUpdate`. A session with `TodoWrite` instead uses that. With none of these tools, post the entries as a `- [ ]` checklist in a message before your next tool call, and post it again with `- [x]` as entries finish.";
++
++// Skills that drive Cursor itself, with nothing to map them to, stay out of the tree. setup-pstack writes Cursor's
++// always-applied models rule, which this tree replaces with rules/pstack-models.md at build time. poteto-help answers
++// questions about the Cursor plugin, its Custom Modes and Cursor built-ins. make-bot-ui wakes a Cursor Automations
++// routine through its webhook.
++export const DROP = ["setup-pstack", "poteto-help", "make-bot-ui"];
++
++export const ROLES = [
++  "feature, refactoring",
++  "bug-fix",
++  "perf-issue",
++  "hillclimb",
++  "judgment and prose",
++  "dispatch",
++  "arena runners",
++  "arena cross-judge pool",
++  "swarm workers",
++  "interrogate reviewers",
++];
++
++// "fable high, opus high, inherit-parent" → "`fable` at effort `high`, `opus` at effort `high`, and the parent model".
++export function formatRole(value) {
++  const seats = value.split(",").map((seat) => seat.trim()).filter(Boolean).map((seat) => {
++    if (seat === "inherit-parent" || seat === "auto") return "the parent model (omit `model`)";
++    const [model, effort] = seat.split(/\s+/);
++    return effort ? `\`${model}\` at effort \`${effort}\`` : `\`${model}\``;
++  });
++  return seats.length > 1 ? `${seats.slice(0, -1).join(", ")}, and ${seats.at(-1)}` : seats[0];
++}
++
++export const ROUTE_LINE =
++  "To run a skill this one names (**<name>** or `/<name>`), read `../<name>/SKILL.md` from this skill's folder and follow it. The Skill tool does not run pstack skills.";
++
++const PLAYBOOK_ROLE = { feature: "feature, refactoring", refactoring: "feature, refactoring", "bug-fix": "bug-fix", "perf-issue": "perf-issue", hillclimb: "hillclimb" };
++
++export const RULES = [
++  // poteto-agent: the model it runs on, and where its parent's skill lives.
++  { file: "agents/poteto-agent.md", from: "model: claude-opus-5-5-xhigh-fast", to: "model: opus\neffort: high" },
++  { file: "agents/poteto-agent.md", from: "owns the playbook, the todo list, and every Task spawn.", to: "owns the playbook, the todo list, and every spawn." },
++  {
++    file: "agents/poteto-agent.md",
++    from: /With no path, before any other work, search `~\/\.cursor\/plugins\/` for a file whose path ends in `skills\/poteto-mode\/SKILL\.md`\. If more than one file matches, use the copy whose `\.cursor-plugin\/plugin\.json` has the highest `version`\. (Your skill catalog hides this skill, so a missing catalog entry does not mean pstack is absent\.) If no such file exists, stop and tell your parent\./g,
++    to: (_, hides) => `With no path, use \`~/.agents/pstack/skills/poteto-mode/SKILL.md\`. ${hides} If that file does not exist, stop and tell your parent.`,
++  },
++
++  // poteto-mode triggers.
++  { file: "skills/poteto-mode/SKILL.md", from: "Starting any agent, whether a Task subagent or a Project worker →", to: "Starting any agent →" },
++  { file: "skills/poteto-mode/SKILL.md", from: "Before commit → `/deslop` from the `cursor-team-kit` plugin.", to: "Before commit → **deslop** over the diff." },
++  { file: "skills/poteto-mode/SKILL.md", from: "Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.", to: `Shipping UI / CLI → drive it the way a user would: ${VERIFY_SURFACE}.` },
++  { file: "skills/poteto-mode/SKILL.md", from: "the **Babysit** playbook, not Cursor's built-in babysit skill.", to: "the **Babysit** playbook." },
++
++  // poteto-mode Subagents: the spawn defaults and role models, from rules/pstack-models.md.
++  {
++    file: "skills/poteto-mode/SKILL.md",
++    from: /\*\*Defaults for every `Task` call\.\*\* `run_in_background: true`, agent mode \(readonly strips MCP\), file pointers not inlined context, and an explicit model per role, Project workers included\.[\s\S]*?tell the user once per session to rerun `\/setup-pstack`\.\n\n- Code, prose, and judgment: `claude-opus-5-5-xhigh-fast`\.\n- Trivial mechanical edits: `claude-opus-5-5-high-fast`\.\n- Diverse review and design panels: one runner each on `claude-fable-5-2-high`, `claude-opus-5-5-high-fast`, and `gemini-4-neon-xhigh`\./g,
++    to: [
++      "**Defaults for every subagent spawn.** `run_in_background: true`, file pointers not inlined context, and an explicit `model` and `effort` per role. A role on the parent model omits `model` and spawns `general-purpose`, because `poteto-agent` runs on Opus. The role models:",
++      "",
++      "- Feature and refactoring code: {{feature, refactoring}}. Bug fixes: {{bug-fix}}. Perf fixes: {{perf-issue}}. Hillclimb changes: {{hillclimb}}.",
++      "- Prose and judgment: {{judgment and prose}}.",
++      "- Trivial mechanical edits and verification: {{swarm workers}}.",
++      "- An agent that only dispatches, polls, or packs results: {{dispatch}}.",
++      "- Diverse review and design panels: {{arena runners}}.",
++    ].join("\n"),
++  },
++  {
++    file: "skills/poteto-mode/SKILL.md",
++    from: "two Opus 5.5 xhigh runs of the same brief failed its check.",
++    to: "two Opus 5.5 runs at effort `high` of the same brief failed its check.",
++  },
++  {
++    file: "skills/poteto-mode/SKILL.md",
++    from: /\*\*Match the model to the job\.\*\* Start from the role's line or default, keep its family, and set the level the job needs\.[\s\S]*?then omit `model`\. Say so\./g,
++    to: "**Match the model to the job.** Start from the role's model and effort, keep its family, and set the effort the job needs. Panel seats keep their listed effort. Lower any other role one step for judgment, and two or more steps for routine work. No role runs above `high`, so the hardest work stays at `high`. If a spawn rejects a model, never pass it again. Fall back to `opus`, then omit `model`, and say so.",
++  },
++  {
++    file: "skills/poteto-mode/SKILL.md",
++    from: "A second opinion is the same prompt on another vendor's model.",
++    to: `A second opinion is the same prompt on the other model family (${FAMILY}).`,
++  },
++  {
++    file: "skills/poteto-mode/SKILL.md",
++    from: "Copy its steps into the todolist tool first.",
++    to: `Copy its steps into a todo list first. ${TODO}`,
++  },
++
++  // Todo lists in the routed skills.
++  { from: /Open a todolist\b([^.]*)\./g, to: (_, rest) => `Open a todo list${rest}. ${TODO}` },
++  { file: "skills/figure-it-out/SKILL.md", from: "to the todolist as", to: "to the todo list as" },
++
++  // Playbooks: the delegate's model.
++  {
++    from: /using your configured (feature|refactoring|bug-fix|perf-issue|hillclimb) model \(default `claude-opus-5-5-xhigh-fast`\)/g,
++    to: (_, playbook) => `on {{${PLAYBOOK_ROLE[playbook]}}}`,
++  },
++  { file: "skills/poteto-mode/playbooks/eval.md", from: "runs on `claude-opus-5-5-medium-fast`.", to: "runs on {{dispatch}}." },
++
++  // deslop ships in this tree.
++  { file: "skills/poteto-mode/playbooks/opening-a-pr.md", from: "Run `/deslop` from `cursor-team-kit` over the diff before commit.", to: "Run the **deslop** skill over the diff before commit." },
++  { file: "skills/poteto-mode/playbooks/autopilot-full.md", from: "(the `deslop` skill from the `cursor-team-kit` plugin (`/deslop`))", to: "(the **deslop** skill)" },
++
++  // Driving the real surface.
++  { from: "(such as `control-ui` or `control-cli` from `cursor-team-kit`)", to: `(${VERIFY_SURFACE})` },
++
++  // Cloud agents become background agents in their own worktrees.
++  { file: "skills/poteto-mode/playbooks/autopilot-full.md", from: "Each owner is a Cursor cloud agent that builds,", to: `Each owner is ${WORKTREE_AGENT} that builds,` },
++  { file: "skills/poteto-mode/playbooks/shipping.md", from: "One verifier per PR, each a Cursor cloud agent, runs", to: `One verifier per PR, each ${WORKTREE_AGENT}, runs` },
++  {
++    file: "skills/poteto-mode/playbooks/autopilot-full.md",
++    from: "Assume the VM dies. Soon after starting, push and start a decision trail in the root agent's store (path in the system prompt)",
++    to: "Assume the session dies. Soon after starting, push and start a decision trail in the root agent's store (a folder outside every worktree, which the root names in each kickoff)",
++  },
++
++  // Wake-ups and long loops.
++  {
++    file: "skills/poteto-mode/playbooks/autopilot-full.md",
++    from: "arm `/loop 1h` to audit until no delegated work is left,",
++    to: "audit every hour until no delegated work is left, woken by a background `sleep 3600` (`run_in_background: true`) that you start again each tick,",
++  },
++  {
++    file: "skills/poteto-mode/playbooks/autonomous-run.md",
++    from: "Pick the wake mechanism using Cursor's `/loop` command (a built-in, not a pstack skill).",
++    to: `Pick the wake mechanism: ${BACKGROUND_WAKE}, so a heartbeat is a background \`sleep\`.`,
++  },
++  {
++    file: "skills/poteto-mode/playbooks/bug-fix.md",
++    from: "Drive a long or stubborn hunt with Cursor's `/loop` command.",
++    to: "Keep a long or stubborn hunt going pass after pass, without stopping to report, until one hypothesis survives.",
++  },
++  {
++    file: "skills/poteto-mode/playbooks/shipping.md",
++    from: "`scripts/watch-pr/watch-pr --queued-stack` under `/loop` until",
++    to: "`scripts/watch-pr/watch-pr --queued-stack` as a background shell command (`run_in_background: true`), which wakes you when it exits, and start it again each time until",
++  },
++  { file: "skills/poteto-mode/playbooks/visual-parity.md", from: "`/loop` per component until the diff is zero.", to: "Repeat per component until the diff is zero." },
++
++  // Questions to the user.
++  {
++    file: "skills/poteto-mode/playbooks/autonomous-run.md",
++    from: "Do not park reversible work for the human or use `AskQuestion`.",
++    to: "Do not park reversible work for the human or stop to ask.",
++  },
++  { file: "skills/automate-me/SKILL.md", from: "confirm intent with `AskQuestion`", to: "confirm intent with numbered options in a message" },
++  {
++    file: "skills/automate-me/SKILL.md",
++    from: "Use the `AskQuestion` tool (structured multi-choice) rather than asking the user to type from scratch.",
++    to: "Offer numbered multiple-choice options (`AskUserQuestion` when the session has it) rather than asking the user to type from scratch.",
++  },
++
++  // Transcripts.
++  {
++    from: /under the active workspace's `agent-transcripts\/` directory \(the system prompt names (?:this|the) path\)\. (Do not|Don't) glob across `~\/\.cursor\/projects\/\*\/`\./g,
++    to: (_, dont) => `in the active workspace's transcript folder, ${TRANSCRIPTS}. ${dont} glob across ${ALL_TRANSCRIPTS}.`,
++  },
++  {
++    file: "skills/poteto-mode/playbooks/session-pickup.md",
++    from: "A local transcript under the active workspace's `agent-transcripts/` directory (the system prompt names the path. Do not glob across `~/.cursor/projects/*/`, that crosses workspace boundaries and reads private chats from unrelated projects), a cloud-agent URL, or a pushed branch.",
++    to: `A local transcript in the active workspace's transcript folder, ${TRANSCRIPTS}, or a pushed branch. Do not glob across ${ALL_TRANSCRIPTS}, that crosses workspace boundaries and reads private chats from unrelated projects.`,
++  },
++  {
++    file: "skills/automate-me/SKILL.md",
++    from: "The system prompt names the workspace's `agent-transcripts/` directory. Use only that path. Don't glob across `~/.cursor/projects/*/`.",
++    to: `The workspace's transcripts are in ${TRANSCRIPTS}. Use only that folder. Don't glob across ${ALL_TRANSCRIPTS}.`,
++  },
++  {
++    file: "skills/recall/SKILL.md",
++    from: "Transcripts live at `~/.cursor/projects/<slug>/agent-transcripts/<uuid>/<uuid>.jsonl`, where `<slug>` is the workspace path with the leading slash dropped and each \"/\" turned into \"-\" (so `/Users/you/proj` becomes `Users-you-proj`). Every line is one chat message.",
++    to: "Transcripts live at `<config>/projects/<slug>/<uuid>.jsonl`, and a chat's subagents write theirs under `<slug>/<uuid>/subagents/`. `<config>` is `$CLAUDE_CONFIG_DIR`, or `~/.claude` when it is unset, and `<slug>` is the workspace path with every character other than a letter or digit turned into `-` (so `/Users/you/my.proj` becomes `-Users-you-my-proj`). Every line is one chat event.",
++  },
++  { file: "skills/recall/SKILL.md", from: "in agent mode because readonly strips MCP access,", to: "as `general-purpose` subagents, which keep MCP access," },
++
++  // A judge or reviewer from the other model family.
++  { file: "skills/poteto-mode/playbooks/eval.md", from: "from a vendor other than yours,", to: `from a model family other than yours (${FAMILY}),` },
++  { file: "skills/no-prose/SKILL.md", from: "a separate judge model from another vendor,", to: `a separate judge from another model family (${FAMILY}),` },
++  {
++    file: "skills/show-me-your-work/SKILL.md",
++    from: "spawn a subagent on another vendor's model than the one that did the work.",
++    to: `spawn a subagent on another model family than the one that did the work (${FAMILY}).`,
++  },
++
++  // arena, swarm, interrogate, how, no-comments: spawn parameters.
++  {
++    file: "skills/arena/SKILL.md",
++    from: /Pick the runners from the `arena runners` line in `~\/\.cursor\/rules\/pstack-models\.mdc`[\s\S]*?Any other slug's family is its text before the first hyphen\./g,
++    to: `Pick the runners: {{arena runners}}. A parent-model seat spawns \`general-purpose\`. If a spawn rejects a model, drop the seat, keep at least two runners, and say so. ${FAMILY}.`,
++  },
++  {
++    file: "skills/arena/SKILL.md",
++    from: /spawn one readonly judge from the `arena cross-judge pool` line[\s\S]*?or skip the judge, and say so\./g,
++    to: `spawn one judge, told not to edit files, from the cross-judge pool: {{arena cross-judge pool}}. The judge is never from the parent's model family (${FAMILY}), so use the first entry from the other family. If you do not know the parent's model, use the first entry and say that the family check did not run. If a spawn rejects a model, use the next entry or skip the judge, and say so.`,
++  },
++  {
++    file: "skills/swarm/SKILL.md",
++    from: /Pick the worker model from the `swarm workers` line in `~\/\.cursor\/rules\/pstack-models\.mdc`\.[\s\S]*?from its error message\./g,
++    to: "Run the workers on {{swarm workers}}. If a spawn rejects the model, omit `model` and say so.",
++  },
++  {
++    file: "skills/swarm/SKILL.md",
++    from: "Spawn all N workers in one message with `subagent_type: generalPurpose`, `environment: \"cloud\"`, `run_in_background: true`, and the step 3 model, left unset for `auto` or `inherit-parent`. Use `environment: \"local\"` only when the worker needs access to something on the user's computer.",
++    to: "Spawn all N workers in one message with `subagent_type: general-purpose`, `isolation: \"worktree\"`, `run_in_background: true`, and the step 3 model and effort. Leave out `isolation` only when the worker must work in your own checkout.",
++  },
++  {
++    file: "skills/swarm/SKILL.md",
++    from: "When a worker must start from a non-default pushed branch, pass `cloud_base_branch`.",
++    to: "When a worker must start from a non-default pushed branch, tell it to check that branch out first.",
++  },
++  {
++    file: "skills/interrogate/SKILL.md",
++    from: "Read the `interrogate reviewers` line in place of `arena runners`.",
++    to: "Use the interrogate reviewers, {{interrogate reviewers}}, in place of the arena runners.",
++  },
++  {
++    file: "skills/how/SKILL.md",
++    from: "Spawn one Task subagent with `subagent_type: generalPurpose` and `readonly: true` that explores",
++    to: "Spawn one `general-purpose` subagent, told not to edit files, that explores",
++  },
++  { file: "skills/no-comments/SKILL.md", from: "Spawn `Task` with `subagent_type: \"comment-sicko\"`.", to: "Spawn a subagent with `subagent_type: \"comment-sicko\"`." },
++
++  // Skill authoring and where skills live.
++  {
++    file: "skills/poteto-mode/playbooks/authoring-a-skill.md",
++    from: "Use the **create-skill** skill (Cursor's built-in for authoring SKILL.md files).",
++    to: "Use the `writing-for-agents` skill, through the Skill tool, for the SKILL.md itself.",
++  },
++  { file: "skills/automate-me/SKILL.md", from: "Cursor's built-in `create-skill` (authoring)", to: "the `writing-for-agents` skill (authoring)" },
++  { file: "skills/automate-me/SKILL.md", from: "Use Cursor's built-in `create-skill` skill to author the skill.", to: "Use the `writing-for-agents` skill to author the skill." },
++  { file: "skills/automate-me/SKILL.md", from: "A `create-skill`-style test/iterate benchmark loop", to: "A test/iterate benchmark loop" },
++  { file: "skills/automate-me/SKILL.md", from: /`?create-skill`?/g, to: "`writing-for-agents`" },
++  { from: /~\/\.cursor\/skills/g, to: "~/.claude/skills" },
++  { from: /\.cursor\/(skills|rules)/g, to: (_, dir) => `.claude/${dir}` },
++  {
++    file: "skills/reflect/SKILL.md",
++    from: "Never edit a skill under `plugins/cache/`.",
++    to: "Never edit a skill under `~/.agents/pstack/`: the build overwrites it.",
++  },
++
++  // Worktrees and disk space.
++  { file: "skills/poteto-mode/playbooks/worktree-cleanup.md", from: "`.cursor/worktrees/myrepo/x`", to: "`.claude/worktrees/x`" },
++  {
++    file: "skills/poteto-mode/playbooks/worktree-cleanup.md",
++    from: "`~/Library/Application Support/Cursor` (`state.vscdb.backup`, and `snapshots/roots/<root>` where a `<root>` named for a folder you opened as a workspace balloons), ",
++    to: "",
++  },
++
++  // Charts.
++  { file: "skills/ketchup/SKILL.md", from: "a chart or diagram from `/visualize`", to: "a chart or diagram you render to an image" },
++  { file: "skills/ketchup/SKILL.md", from: "a `/visualize` chart for numbers", to: "a rendered chart for numbers" },
++
++  // The rest of the Cursor subagent names.
++  { from: /generalPurpose/g, to: "general-purpose" },
++];
++
++// A line in a rendered skill or agent that still matches one of these names Cursor, so a rule is missing.
++export const RESIDUE = [
++  { key: "`Task`", re: /`Task`|\bTask (tool|subagent|call|spawn)/ },
++  { key: "AskQuestion", re: /\bAskQuestion\b/ },
++  { key: "todolist", re: /\btodolist\b/i },
++  { key: "generalPurpose", re: /generalPurpose/ },
++  { key: "readonly", re: /readonly: (true|false)|readonly (judge|strips)/ },
++  { key: "environment", re: /environment: "(cloud|local)"/ },
++  { key: "cloud_base_branch", re: /cloud_base_branch/ },
++  { key: "a Cursor model slug", re: /\b(claude-[a-z]+-\d|gemini|grok-\d|gpt-\d)/i },
++  { key: "pstack-models.mdc", re: /pstack-models\.mdc/ },
++  { key: ".cursor/", re: /\.cursor\b|\.cursor-plugin/ },
++  { key: "agent-transcripts", re: /agent-transcripts/ },
++  { key: "Cursor", re: /\bCursor\b|cursor-team-kit|control-(ui|cli)/ },
++  { key: "/loop", re: /`\/loop\b/ },
++  { key: "xhigh", re: /\bxhigh\b/ },
++  { key: "create-skill", re: /\bcreate-skill\b/ },
++  { key: "/visualize", re: /\/visualize\b/ },
++  { key: "another vendor", re: /(another|other|parent's) vendor|vendor other than|another vendor's/ },
++  { key: "a path the system prompt names", re: /system prompt names|path in the system prompt/ },
++  { key: "Project worker", re: /Project worker/ },
++  { key: "pstack:", re: /\bpstack:[a-z]/ },
++  { key: "cloud agent", re: /cloud[- ]agent/i },
++  { key: "a dropped skill", re: /setup-pstack|poteto-help|make-bot-ui/ },
++];
+diff --git a/pstack/rules/pstack-models.md b/pstack/rules/pstack-models.md
+new file mode 100644
+index 0000000..f0f406e
+--- /dev/null
++++ b/pstack/rules/pstack-models.md
+@@ -0,0 +1,15 @@
++# pstack models for Montroop sessions. Build input: the generator writes each role's value into the skills that
++# name the role, so this file never reaches a session. Edit a line and rebuild to change a role's model.
++# Claude models only, each at effort `high` at most: no other vendor, never `xhigh` or `max`.
++# A value is `<model> <effort>`, the `model` and `effort` of a subagent spawn. `inherit-parent` runs the role on the
++# parent chat's model: the spawn omits `model`. A list gives a panel, one seat per entry.
++feature, refactoring: opus high
++bug-fix: opus high
++perf-issue: opus high
++hillclimb: opus high
++judgment and prose: opus high
++dispatch: opus medium
++arena runners: fable high, opus high, inherit-parent
++arena cross-judge pool: fable high, opus high
++swarm workers: opus high
++interrogate reviewers: fable high, opus high, inherit-parent
+diff --git a/scripts/generate-pstack-harness-trees.mjs b/scripts/generate-pstack-harness-trees.mjs
+index 83335a1..8ce8fd0 100644
+--- a/scripts/generate-pstack-harness-trees.mjs
++++ b/scripts/generate-pstack-harness-trees.mjs
+@@ -2,15 +2,19 @@
+ 
+ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+ import { dirname, join, posix, relative } from "node:path";
+-import { fileURLToPath } from "node:url";
++import { fileURLToPath, pathToFileURL } from "node:url";
+ 
+ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+ const PSTACK = join(ROOT, "pstack");
+ const SKILLS = join(PSTACK, "skills");
+ // Outside pstack/ so Cursor, which copies the whole plugin folder, does not install this tree too.
+ const OUT = join(ROOT, "harness", "pstack");
+-const TREE = "claude-code";
+-const ADAPTER = "docs/harness/claude-code.md";
++// The tree for Claude Code sessions run by Montroop, installed at ~/.agents/pstack. Instead of a runtime adapter that every
++// session has to read, the build rewrites the Cursor names in the skills themselves, from a map and the models rule.
++// Both are build input only: neither lands in the tree.
++const TREE = "montroop";
++const MAP = "docs/harness/montroop.mjs";
++const MODELS = "rules/pstack-models.md";
+ const GUIDE = "docs/guide";
+ const MANIFESTS = ["plugin.json", ".claude-plugin/plugin.json"];
+ const COMMAND = "node scripts/generate-pstack-harness-trees.mjs";
+@@ -18,9 +22,9 @@ const GITHUB = "https://github.com/cursor/plugins";
+ const LINK = /\]\(([^)\s]+)\)/g;
+ const README = `# pstack harness tree
+ 
+-This folder is generated from \`pstack/skills\`, \`pstack/agents\`, \`pstack/${GUIDE}\`, \`pstack/${ADAPTER}\`, \`pstack/README.md\`, \`pstack/LICENSE\`, and \`pstack/plugin.json\`. Do not edit it by hand.
++This folder is generated from \`pstack/skills\`, \`pstack/agents\`, \`pstack/${GUIDE}\`, \`pstack/README.md\`, \`pstack/LICENSE\`, and \`pstack/plugin.json\`, with the Cursor names in its skills and agents rewritten by \`pstack/${MAP}\` and \`pstack/${MODELS}\`. Do not edit it by hand.
+ 
+-Cursor uses \`pstack/\` directly, and Claude Code installs \`${TREE}/\`. The tree leaves out the rest of \`pstack/\`, such as \`pstack/automations\` and \`pstack/assets\`. A relative link to a pstack file that the tree leaves out points at that file on GitHub \`main\` instead.
++Cursor uses \`pstack/\` directly, and Montroop's Claude Code sessions install \`${TREE}/\`. The tree leaves out the rest of \`pstack/\`, such as \`pstack/automations\` and \`pstack/assets\`. A relative link to a pstack file that the tree leaves out points at that file on GitHub \`main\` instead.
+ 
+ After editing those sources, run \`${COMMAND}\` from the repository root and commit the result.
+ `;
+@@ -64,7 +68,8 @@ function file(path) {
+   return { bytes: readFileSync(path), executable: (statSync(path).mode & 0o111) !== 0 };
+ }
+ 
+-const skills = readdirSync(SKILLS).filter((name) => existsSync(join(SKILLS, name, "SKILL.md")));
++const map = await import(pathToFileURL(join(PSTACK, MAP)).href);
++const skills = readdirSync(SKILLS).filter((name) => existsSync(join(SKILLS, name, "SKILL.md")) && !map.DROP.includes(name));
+ 
+ function classify(skill) {
+   const dir = join(SKILLS, skill);
+@@ -96,10 +101,14 @@ for (const [skill, { usesCursorNames, wrap }] of classes) {
+   if (name !== skill) problems.push(`skills/${skill}/SKILL.md has name ${JSON.stringify(name ?? "")}, not its folder name ${skill}`);
+   if (!SKILL_NAME.test(skill) || skill.length > 64) problems.push(`skills/${skill} is not lowercase words joined by hyphens, at most 64 characters`);
+ }
+-const adapter = readFileSync(join(PSTACK, ADAPTER), "utf8");
+-for (const [key, using] of users) {
+-  if (!adapter.includes(key)) problems.push(`Claude Code adapter has no row for ${key}, used by ${using.join(", ")}`);
+-}
++for (const skill of map.DROP) if (!existsSync(join(SKILLS, skill))) problems.push(`${MAP} drops skills/${skill}, which pstack no longer has`);
++const roles = Object.fromEntries(
++  readFileSync(join(PSTACK, MODELS), "utf8")
++    .split("\n")
++    .filter((line) => line.trim() && !line.startsWith("#"))
++    .map((line) => [line.slice(0, line.lastIndexOf(":")).trim(), line.slice(line.lastIndexOf(":") + 1).trim()]),
++);
++for (const role of map.ROLES) if (!roles[role]) problems.push(`${MODELS} has no line for the role ${role}`);
+ for (const problem of problems) console.log(`FAIL ${problem}`);
+ if (problems.length > 0) process.exit(1);
+ 
+@@ -116,22 +125,40 @@ function has(files, path) {
+ }
+ 
+ function render() {
+-  // Skills read the adapter, the guide, and the README at runtime, so Claude Code never fetches them.
++  // Skills read the guide and the README at runtime, so Claude Code never fetches them.
+   const copies = [
+-    ...walk(SKILLS),
++    ...skills.flatMap((skill) => walk(join(SKILLS, skill))),
+     ...walk(join(PSTACK, "agents")),
+     ...walk(join(PSTACK, GUIDE)),
+-    join(PSTACK, ADAPTER),
+     join(PSTACK, "README.md"),
+   ];
+   const files = new Map(copies.map((path) => [relative(PSTACK, path), file(path)]));
+-  const line =
+-    `In Claude Code, read [the Claude Code adapter](../../${ADAPTER}) once per session before you follow this skill. ` +
+-    "It maps the Cursor names in pstack skills to Claude Code.";
+-  for (const [skill, { wrap }] of classes) {
++  // A skill that names another skill gets one line on how to run it, since pstack skills are hidden from the Skill tool,
++  // unless it already says where its sibling skills live.
++  for (const [skill, { usesCursorNames, wrap }] of classes) {
+     const path = `skills/${skill}/SKILL.md`;
+     const text = files.get(path).bytes.toString("utf8");
+-    if (wrap) files.get(path).bytes = Buffer.from(text.replace(/^(# .*)\n+/m, `$1\n\n${line}\n\n`));
++    if (wrap && usesCursorNames.has(ROUTE_KEY) && !text.includes("`../<name>/SKILL.md`")) files.get(path).bytes = Buffer.from(text.replace(/^(# .*)\n+/m, `$1\n\n${map.ROUTE_LINE}\n\n`));
++  }
++  // Each rule rewrites a Cursor name or sentence in the skills and agents. A rule that matches nothing means upstream
++  // changed that text, and a Cursor name left in the tree means a rule is missing: either fails the build.
++  const fill = (to) => to.replace(/\{\{([^}]+)\}\}/g, (_, role) => map.formatRole(roles[role] ?? ""));
++  const loaded = [...files.keys()].filter((path) => /^(skills|agents)\/.*\.md$/.test(path));
++  map.RULES.forEach((rule, i) => {
++    let hits = 0;
++    for (const path of loaded.filter((path) => !rule.file || path === rule.file)) {
++      const entry = files.get(path);
++      const text = entry.bytes.toString("utf8");
++      const re = typeof rule.from === "string" ? new RegExp(rule.from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g") : rule.from;
++      const out = text.replace(re, (...m) => (hits++, typeof rule.to === "function" ? fill(rule.to(...m)) : fill(rule.to)));
++      if (out !== text) entry.bytes = Buffer.from(out);
++    }
++    if (hits === 0) problems.push(`map rule ${i + 1} (${rule.file ?? "all files"}) matches nothing: ${String(rule.from).slice(0, 80)}`);
++  });
++  for (const path of loaded) {
++    files.get(path).bytes.toString("utf8").split("\n").forEach((text, i) => {
++      for (const { key, re } of map.RESIDUE) if (re.test(text)) problems.push(`${path}:${i + 1} still says ${key}: ${text.trim().slice(0, 100)}`);
++    });
+   }
+   files.set("LICENSE", file(join(PSTACK, "LICENSE")));
+   for (const manifest of MANIFESTS) files.set(manifest, file(join(PSTACK, "plugin.json")));
+@@ -151,6 +178,8 @@ function render() {
+ // Claude Code installs only the tree, so a relative link that works from pstack/ has to work inside the tree too.
+ // Links to pstack files that the tree leaves out already point at GitHub, so a failure here is a link that leaves pstack/.
+ const files = render();
++for (const problem of problems) console.log(`FAIL ${problem}`);
++if (problems.length > 0) process.exit(1);
+ const rendered = new Map([["README.md", { bytes: Buffer.from(README), executable: false }]]);
+ const dangling = [];
+ for (const [path, entry] of files) {
+@@ -183,6 +212,6 @@ if (process.argv.includes("--check")) {
+     writeFileSync(join(OUT, path), bytes);
+     chmodSync(join(OUT, path), executable ? 0o755 : 0o644);
+   }
+-  const wrapped = [...classes.values()].filter(({ wrap }) => wrap).length;
+-  console.log(`${skills.length} skills, ${wrapped} SKILL.md files with the adapter line`);
++  const routed = [...files.values()].filter(({ bytes }) => bytes.includes(map.ROUTE_LINE)).length;
++  console.log(`${skills.length} skills, ${map.RULES.length} map rules, ${routed} SKILL.md files with the line on running named skills`);
+ }

@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Type System Discipline
 
-Read the adapter, `~/.agents/pstack/docs/harness/montroop.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code and Montroop.
+To run a skill this one names (**<name>** or `/<name>`), read `../<name>/SKILL.md` from this skill's folder and follow it. The Skill tool does not run pstack skills.
 
 Make the compiler reject impossible states, mismatched primitives, and unhandled variants.
 

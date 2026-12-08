@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Teach
 
-Read the adapter, `~/.agents/pstack/docs/harness/montroop.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code and Montroop.
+To run a skill this one names (**<name>** or `/<name>`), read `../<name>/SKILL.md` from this skill's folder and follow it. The Skill tool does not run pstack skills.
 
 **You explain what a thing is, how it works, and why it's built that way, in one plain account at the person's pace. The goal is that they understand it, not that you change anything.**
 

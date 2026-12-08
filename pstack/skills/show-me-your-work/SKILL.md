@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Show me your work
 
-Read the adapter, `~/.agents/pstack/docs/harness/montroop.md`, once per session before you follow this skill. It maps the Cursor names in pstack skills to Claude Code and Montroop.
+To run a skill this one names (**<name>** or `/<name>`), read `../<name>/SKILL.md` from this skill's folder and follow it. The Skill tool does not run pstack skills.
 
 Keep one canonical log.
 
@@ -56,7 +56,7 @@ Commit it only when the work is ambitious enough that a reviewer needs the trail
 
 ## Audit the log against the transcript
 
-At the end of the run, before handing back, check the log told the truth. Read this run's transcript under the active workspace's `agent-transcripts/` directory (the system prompt names the path). Don't glob across `~/.cursor/projects/*/`. That reads unrelated private chats. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
+At the end of the run, before handing back, check the log told the truth. Read this run's transcript in the active workspace's transcript folder, `<config>/projects/<slug>/` (`<config>` is `$CLAUDE_CONFIG_DIR`, or `~/.claude` when it is unset, and `<slug>` is the workspace path with every character other than a letter or digit turned into `-`). Don't glob across `<config>/projects/*/`. That reads unrelated private chats. Walk this run's rows against what actually happened. Each stretch of them begins at one of this run's `start` rows, or at the first row if this run created the log, and ends at the next `start` row of another run:
 
 - Check that every row maps to a real decision or action.
 - Check that each row's evidence resolves and shows what the row claims.
@@ -66,7 +66,7 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, spawn a subagent on another vendor's model than the one that did the work. Self-review is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.
+Before handing back, spawn a subagent on another model family than the one that did the work (Fable is one model family, and Opus, Sonnet and Haiku are the other). Self-review is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.

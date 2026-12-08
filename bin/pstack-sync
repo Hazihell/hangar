@@ -42,20 +42,27 @@ wgit() { git -C "$WORK" -c core.autocrlf=false -c advice.detachedHead=false -c i
 new_work() {
   rm -rf "$WORK"; mkdir -p "$WORK"
   wgit init -q
+  # The generator writes its tree to harness/; keep it out of the layer.
+  echo /harness/ >>"$WORK/.git/info/exclude"
   cp -a "$1/." "$WORK/"
   wgit add -A
   wgit commit -q -m "upstream $(manifest commit)" --allow-empty
   wgit tag upstream
 }
 
+# A diff --stat cut to its first 24 files and its summary line.
+short_stat() { awk '{ line[NR] = $0 } END { for (i = 1; i < NR && i <= 24; i++) print line[i]; if (NR > 25) print " ... " NR - 25 " more files"; if (NR) print line[NR] }' | sed 's/^/  /'; }
+
 # Apply every layer patch on top of HEAD; any failure is fatal (the layer was made against this upstream).
 # WITHOUT lists change numbers to leave out (an ablation build for the lab).
 WITHOUT=""
+APPLIED=0
 apply_layer_clean() {
   local p
   for p in "$LAYER"/*.patch; do
     [ -e "$p" ] || continue
     case ",$WITHOUT," in *",$(basename "$p" | cut -c1-4),"*) say "  left out $(basename "$p")"; continue ;; esac
+    APPLIED=$((APPLIED + 1))
     wgit am -q -k --keep-cr "$p" >/dev/null 2>&1 || { wgit am --abort >/dev/null 2>&1 || true; die "layer change $(basename "$p") does not apply to the vendored upstream; run --edit to repair it"; }
   done
 }
@@ -127,11 +134,11 @@ build() {
     local d
     d="$(diff -r -q -x node_modules -x .gitignore "$WORK/$RENDERED" "$TREE" || true)"
     if [ -n "$d" ]; then say "$d" | sed "s|$WORK/$RENDERED|built|; s|$TREE|pstack|" | head -20; die "pstack/ is out of date: run bin/pstack-sync --build"; fi
-    say "pstack/ matches upstream $(manifest commit | cut -c1-12) plus $(ls "$LAYER"/*.patch 2>/dev/null | wc -l) layer changes"
+    say "pstack/ matches upstream $(manifest commit | cut -c1-12) plus $APPLIED layer changes"
   else
     install_tree
     say "$RENDER_NOTE"
-    say "pstack/ rebuilt from upstream $(manifest commit | cut -c1-12) plus $(ls "$LAYER"/*.patch 2>/dev/null | wc -l) layer changes"
+    say "$TREE rebuilt from upstream $(manifest commit | cut -c1-12) plus $APPLIED layer changes"
   fi
 }
 
@@ -175,12 +182,17 @@ export_cmd() {
 
 # Report the conflict markers of the files git am left unmerged, one line per hunk.
 report_conflicts() {
-  local f lines
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    lines="$(grep -n '^<<<<<<< ' "$WORK/$f" | cut -d: -f1 | while read -r s; do e="$(awk -v s="$s" 'NR > s && /^>>>>>>> / { print NR; exit }' "$WORK/$f")"; printf '%s-%s ' "$s" "$e"; done)"
-    say "    $f: conflict at lines ${lines% }"
-  done < <(wgit diff --name-only --diff-filter=U)
+  local code f lines
+  while IFS= read -r line; do
+    code="${line:0:2}"; f="${line:3}"
+    case "$code" in
+      DU|UD) say "    $f: deleted on one side, changed on the other" ;;
+      AU|UA|AA) say "    $f: added on both sides" ;;
+      *)
+        lines="$( (grep -n '^<<<<<<< ' "$WORK/$f" || true) | cut -d: -f1 | while read -r s; do e="$(awk -v s="$s" 'NR > s && /^>>>>>>> / { print NR; exit }' "$WORK/$f")"; printf '%s-%s ' "$s" "$e"; done)"
+        say "    $f: conflict at lines ${lines% }" ;;
+    esac
+  done < <(wgit status --porcelain | grep -E '^(DD|AU|UD|UA|DU|AA|UU) ' || true)
 }
 
 sync() {
@@ -216,7 +228,7 @@ sync() {
       if [ -n "$(wgit diff --name-only --diff-filter=U)" ]; then
         report_conflicts
       else
-        printf '%s\n' "$out" | grep -E '^(error|fatal):' | grep -v 'patch does not apply\|Did you hand edit' | sed 's/^/    /'
+        printf '%s\n' "$out" | grep -E '^(error|fatal):' | grep -v 'patch does not apply\|Did you hand edit' | sed 's/^/    /' || true
       fi
       wgit am --skip >/dev/null 2>&1 || wgit am --abort >/dev/null 2>&1 || true
     fi
@@ -230,7 +242,7 @@ sync() {
     say "  (an older commit: these upstream commits are undone)"
     git -C "$UPSTREAM_GIT" log --format='  %h %s' "$NEW_SHA..$old_sha" -- $(manifest paths) | head -40
   fi
-  wgit diff --stat=100 upstream~1 new-upstream | tail -n 25 | sed 's/^/  /'
+  wgit diff --stat=100 upstream~1 new-upstream | short_stat
 
   if [ "${#conflicts[@]}" -gt 0 ]; then
     say ""
@@ -243,7 +255,7 @@ sync() {
 
   say ""
   if ! render; then
-    say "The generator rejects the result (above): the Montroop adapter or a layer change needs updating."
+    say "The generator rejects the result (above): a map rule in the first layer change, or another layer change, needs updating."
     say "Fix it in $WORK (bin/pstack-sync --export $WORK after setting commit=$NEW_SHA in pstack-src/UPSTREAM)."
     exit 1
   fi
@@ -254,7 +266,8 @@ sync() {
     d="$(diff -r -q -x node_modules -x .gitignore "$TREE" "$WORK/$RENDERED" | sed "s|$WORK/$RENDERED|new|; s|$TREE|pstack|" || true)"
     say "Rebuild would change $(printf '%s' "$d" | grep -c . || true) file(s) in pstack/:"
     printf '%s\n' "$d" | sed -E 's/^Files pstack\/(.*) and new.* differ$/  M \1/; s/^Only in pstack(.*): (.*)$/  D \1\/\2/; s/^Only in new(.*): (.*)$/  A \1\/\2/' | sed 's|  \([MDA]\) /|  \1 |' | head -40
-    say "Dry run: nothing written. Work repo: $WORK"
+    rm -rf "$WORK" "$fresh"
+    say "Dry run: nothing written."
     return 0
   fi
 
@@ -265,7 +278,7 @@ sync() {
   install_tree
   rm -rf "$WORK" "$fresh"
   git -C "$REPO" add -A -N -- pstack pstack-src >/dev/null 2>&1 || true
-  git -C "$REPO" diff --stat=100 -- pstack | tail -n 25 | sed 's/^/  /'
+  git -C "$REPO" diff --stat=100 -- pstack | short_stat
   say "Layer refreshed in pstack-src/layer/ ($(git -C "$REPO" diff --name-only -- pstack-src/layer | wc -l) patch file(s) re-exported)."
   say "Review with git diff, then commit pstack-src/ and pstack/ together."
 }
