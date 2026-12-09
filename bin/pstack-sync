@@ -34,6 +34,15 @@ export GIT_AUTHOR_DATE="2000-01-01T00:00:00Z" GIT_COMMITTER_DATE="2000-01-01T00:
 say() { printf '%s\n' "$*"; }
 die() { printf 'pstack-sync: %s\n' "$*" >&2; exit 1; }
 manifest() { sed -n "s/^$1=//p" "$MANIFEST"; }
+# The upstreams vendored from the repository (pstack, cursor-team-kit), each a `paths.<name>=` line.
+upstreams() { sed -n 's/^paths\.\([^=]*\)=.*/\1/p' "$MANIFEST"; }
+all_paths() { sed -n 's/^paths\.[^=]*=//p' "$MANIFEST" | tr '\n' ' '; }
+# The upstream a vendored file comes from.
+upstream_of() {
+  local u p
+  for u in $(upstreams); do for p in $(manifest "paths.$u"); do case "$1" in "$p"|"$p"/*) echo "$u"; return ;; esac; done; done
+  echo "layer"
+}
 
 # git in a work repo, quiet and independent of the user's git config
 wgit() { git -C "$WORK" -c core.autocrlf=false -c advice.detachedHead=false -c init.defaultBranch=main -c commit.gpgsign=false "$@"; }
@@ -105,13 +114,26 @@ link_skills() {
     [ -L "$link" ] || continue
     case "$(readlink "$link")" in ../pstack/skills/*) [ -e "$link" ] || { rm "$link"; say "  removed skills/$(basename "$link"): pstack no longer has it"; } ;; esac
   done
+  # Claude Code reads agents from ~/.claude/agents, which links to claude/agents/.
+  mkdir -p "$REPO/claude/agents"
+  for d in "$TREE"/agents/*.md; do
+    name="$(basename "$d")"; link="$REPO/claude/agents/$name"
+    if [ -L "$link" ]; then [ "$(readlink "$link")" = "../../pstack/agents/$name" ] || say "  claude/agents/$name links elsewhere; left as is"; continue; fi
+    if [ -e "$link" ]; then say "  claude/agents/$name is a file of its own; left as is"; continue; fi
+    ln -s "../../pstack/agents/$name" "$link"
+    say "  linked claude/agents/$name"
+  done
+  for link in "$REPO"/claude/agents/*; do
+    [ -L "$link" ] || continue
+    case "$(readlink "$link")" in ../../pstack/agents/*) [ -e "$link" ] || { rm "$link"; say "  removed claude/agents/$(basename "$link"): pstack no longer has it"; } ;; esac
+  done
 }
 
 # Fetch upstream at a ref into $1 (only the vendored paths). Sets NEW_SHA and UPSTREAM_GIT.
 fetch_upstream() {
   local ref="$1" dest="$2" url paths
   url="${PSTACK_UPSTREAM:-$(manifest repo)}"
-  read -r -a paths <<<"$(manifest paths)"
+  read -r -a paths <<<"$(all_paths)"
   if [ -d "$url/.git" ] || [ -f "$url/HEAD" ]; then
     UPSTREAM_GIT="$url"
   else
@@ -186,11 +208,11 @@ report_conflicts() {
   while IFS= read -r line; do
     code="${line:0:2}"; f="${line:3}"
     case "$code" in
-      DU|UD) say "    $f: deleted on one side, changed on the other" ;;
-      AU|UA|AA) say "    $f: added on both sides" ;;
+      DU|UD) say "    [$(upstream_of "$f")] $f: deleted on one side, changed on the other" ;;
+      AU|UA|AA) say "    [$(upstream_of "$f")] $f: added on both sides" ;;
       *)
         lines="$( (grep -n '^<<<<<<< ' "$WORK/$f" || true) | cut -d: -f1 | while read -r s; do e="$(awk -v s="$s" 'NR > s && /^>>>>>>> / { print NR; exit }' "$WORK/$f")"; printf '%s-%s ' "$s" "$e"; done)"
-        say "    $f: conflict at lines ${lines% }" ;;
+        say "    [$(upstream_of "$f")] $f: conflict at lines ${lines% }" ;;
     esac
   done < <(wgit status --porcelain | grep -E '^(DD|AU|UD|UA|DU|AA|UU) ' || true)
 }
@@ -236,16 +258,15 @@ sync() {
 
   say ""
   say "Upstream changes in the vendored paths:"
-  if git -C "${UPSTREAM_GIT}" merge-base --is-ancestor "$old_sha" "$NEW_SHA" 2>/dev/null; then
-    git -C "$UPSTREAM_GIT" log --format='  %h %s' "$old_sha..$NEW_SHA" -- $(manifest paths) | head -40
-  elif git -C "${UPSTREAM_GIT}" merge-base --is-ancestor "$NEW_SHA" "$old_sha" 2>/dev/null; then
-    say "  (an older commit: these upstream commits are undone)"
-    git -C "$UPSTREAM_GIT" log --format='  %h %s' "$NEW_SHA..$old_sha" -- $(manifest paths) | head -40
+  local u range=""
+  if git -C "${UPSTREAM_GIT}" merge-base --is-ancestor "$old_sha" "$NEW_SHA" 2>/dev/null; then range="$old_sha..$NEW_SHA"
+  elif git -C "${UPSTREAM_GIT}" merge-base --is-ancestor "$NEW_SHA" "$old_sha" 2>/dev/null; then range="$NEW_SHA..$old_sha"; say "  (an older commit: these upstream commits are undone)"
   fi
-  if wgit diff --quiet upstream~1 new-upstream; then
-    say "  none: $(git -C "$UPSTREAM_GIT" rev-list --count "$old_sha..$NEW_SHA" 2>/dev/null || echo some) upstream commit(s), all outside $(manifest paths)"
-  fi
-  wgit diff --stat=100 upstream~1 new-upstream | short_stat
+  for u in $(upstreams); do
+    say "  $u:"
+    if [ -n "$range" ]; then git -C "$UPSTREAM_GIT" log --format='    %h %s' "$range" -- $(manifest "paths.$u") | head -40; fi
+    if wgit diff --quiet upstream~1 new-upstream -- $(manifest "paths.$u"); then say "    no change"; else wgit diff --stat=100 upstream~1 new-upstream -- $(manifest "paths.$u") | short_stat | sed 's/^/  /'; fi
+  done
 
   if [ "${#conflicts[@]}" -gt 0 ]; then
     say ""

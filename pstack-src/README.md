@@ -4,8 +4,8 @@
 
 | Path | What it is |
 | --- | --- |
-| `UPSTREAM` | The upstream repository, the pinned commit, and the paths vendored from it |
-| `upstream/` | Those paths at that commit, unedited: [cursor/plugins](https://github.com/cursor/plugins)' `pstack/` folder, its harness-tree generator `scripts/generate-pstack-harness-trees.mjs`, and `cursor-team-kit/skills/deslop` |
+| `UPSTREAM` | The upstream repository, the pinned commit, and the paths vendored from it, one `paths.<upstream>=` line per upstream (pstack, and the cursor-team-kit pieces pstack calls) |
+| `upstream/` | Those paths at that commit, unedited: [cursor/plugins](https://github.com/cursor/plugins)' `pstack/` folder, its harness-tree generator `scripts/generate-pstack-harness-trees.mjs`, and the cursor-team-kit skills and agent that pstack calls |
 | `layer/NNNN-*.patch` | Our changes, applied in name order. Each is one change, made with `git format-patch`, and opens with its reason and its evidence |
 
 The build applies the layer to `upstream/`, then runs upstream's own generator, which the layer points at this stack. The generator does what it does for upstream's Claude Code tree (it copies the skills, agents and guide, rewrites links to files the tree leaves out, checks skill names and dangling links, and writes the manifests), with one difference: there is no adapter for a session to read. Two build inputs, both in the layer and neither copied into the tree, rewrite the skills themselves:
@@ -27,7 +27,7 @@ bin/pstack-sync --check          # fail when pstack/ is not what --build makes
 bin/pstack-sync --build --out <dir> --without 0007   # a tree without some changes, for a lab ablation
 ```
 
-A pull prints each change as `clean`, `merged` (applied by a three-way merge) or `CONFLICT` with the file and line ranges, then the upstream commits and files that changed, then what the rebuild changed. On a conflict it writes nothing and keeps its work repository, with the new upstream and the clean changes applied, and prints how to finish there. When the generator fails after a clean apply, a map rule no longer matches or upstream added a Cursor name: fix the rule in the map's change with `--edit`, as for a conflict.
+A pull prints each change as `clean`, `merged` (applied by a three-way merge) or `CONFLICT` with each conflicting file, the upstream it belongs to and its line ranges, then the commits and files that changed in each upstream, then what the rebuild changed. On a conflict it writes nothing and keeps its work repository, with the new upstream and the clean changes applied, and prints how to finish there. When the generator fails after a clean apply, a map rule no longer matches or upstream added a Cursor name: fix the rule in the map's change with `--edit`, as for a conflict.
 
 Set `PSTACK_UPSTREAM` to a local clone of cursor/plugins to pull from it without a download.
 
