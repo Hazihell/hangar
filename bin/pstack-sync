@@ -217,6 +217,24 @@ report_conflicts() {
   done < <(wgit status --porcelain | grep -E '^(DD|AU|UD|UA|DU|AA|UU) ' || true)
 }
 
+# Resolve every unmerged file of a stopped git am to the layer's side of each clashing hunk, keeping upstream's
+# other edits; a file one side deleted takes the layer's version.
+take_layer_side() {
+  local f
+  while IFS= read -r f; do
+    if wgit cat-file -e ":3:$f" 2>/dev/null && wgit cat-file -e ":2:$f" 2>/dev/null && wgit cat-file -e ":1:$f" 2>/dev/null; then
+      # merge-file reads regular files only, so the three stages go through the repo's git dir
+      wgit show ":2:$f" >"$WORK/.git/ours"; wgit show ":1:$f" >"$WORK/.git/base"; wgit show ":3:$f" >"$WORK/.git/theirs"
+      git merge-file --theirs -p "$WORK/.git/ours" "$WORK/.git/base" "$WORK/.git/theirs" >"$WORK/$f" || true
+      wgit add -- "$f"
+    elif wgit cat-file -e ":3:$f" 2>/dev/null; then
+      wgit show ":3:$f" >"$WORK/$f"; wgit add -- "$f"
+    else
+      wgit rm -q --cached -- "$f" >/dev/null 2>&1 || true; rm -f "$WORK/$f"
+    fi
+  done < <(wgit diff --name-only --diff-filter=U)
+}
+
 sync() {
   local ref="$1" dry="$2" old_sha p name out status=0 conflicts=() merged=()
   old_sha="$(manifest commit)"
@@ -237,8 +255,11 @@ sync() {
   wgit tag -f upstream >/dev/null
   wgit tag new-upstream
 
+  # Probe pass, which the report comes from: a conflicting change is resolved to the layer's side of each clashing
+  # hunk (upstream's other edits kept), so a later change that builds on it is judged against upstream alone.
   say ""
   say "Layer:"
+  wgit checkout -q -B probe new-upstream
   for p in "$LAYER"/*.patch; do
     [ -e "$p" ] || continue
     name="$(basename "$p")"
@@ -249,11 +270,21 @@ sync() {
       conflicts+=("$name")
       if [ -n "$(wgit diff --name-only --diff-filter=U)" ]; then
         report_conflicts
+        take_layer_side
+        wgit am --continue >/dev/null 2>&1 || wgit am --skip >/dev/null 2>&1 || true
       else
         printf '%s\n' "$out" | grep -E '^(error|fatal):' | grep -v 'patch does not apply\|Did you hand edit' | sed 's/^/    /' || true
+        wgit am --skip >/dev/null 2>&1 || wgit am --abort >/dev/null 2>&1 || true
       fi
-      wgit am --skip >/dev/null 2>&1 || wgit am --abort >/dev/null 2>&1 || true
     fi
+  done
+
+  # The work repository left for a fix: every change that applies as it stands; the rest wait, in order.
+  wgit checkout -q -f -B new new-upstream
+  local waiting=()
+  for p in "$LAYER"/*.patch; do
+    [ -e "$p" ] || continue
+    wgit am -3 -k --keep-cr "$p" >/dev/null 2>&1 || { waiting+=("$(basename "$p")"); wgit am --skip >/dev/null 2>&1 || wgit am --abort >/dev/null 2>&1 || true; }
   done
 
   say ""
@@ -271,8 +302,11 @@ sync() {
   if [ "${#conflicts[@]}" -gt 0 ]; then
     say ""
     say "${#conflicts[@]} layer change(s) conflict with upstream ${NEW_SHA:0:12}: ${conflicts[*]}"
-    say "Nothing was written. To resolve, in $WORK (new upstream, the clean changes applied):"
-    say "  git -C $WORK am -3 -k $LAYER/<change>.patch, fix the files, git -C $WORK am --continue, for each change above"
+    local blocked=() w
+    for w in "${waiting[@]}"; do case " ${conflicts[*]} " in *" $w "*) ;; *) blocked+=("$w") ;; esac; done
+    [ "${#blocked[@]}" -eq 0 ] || say "These apply only once the conflicts are fixed, since they build on a conflicting change: ${blocked[*]}"
+    say "Nothing was written. To resolve, in $WORK (new upstream, the changes that apply as they stand applied):"
+    say "  git -C $WORK am -3 -k $LAYER/<change>.patch, fix the files, git -C $WORK am --continue, for each of: ${waiting[*]}"
     say "  then: bin/pstack-sync --export $WORK, and set commit=$NEW_SHA in pstack-src/UPSTREAM"
     exit 1
   fi

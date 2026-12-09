@@ -27,7 +27,7 @@ bin/pstack-sync --check          # fail when pstack/ is not what --build makes
 bin/pstack-sync --build --out <dir> --without 0007   # a tree without some changes, for a lab ablation
 ```
 
-A pull prints each change as `clean`, `merged` (applied by a three-way merge) or `CONFLICT` with each conflicting file, the upstream it belongs to and its line ranges, then the commits and files that changed in each upstream, then what the rebuild changed. On a conflict it writes nothing and keeps its work repository, with the new upstream and the clean changes applied, and prints how to finish there. When the generator fails after a clean apply, a map rule no longer matches or upstream added a Cursor name: fix the rule in the map's change with `--edit`, as for a conflict.
+A pull prints each change as `clean`, `merged` (applied by a three-way merge) or `CONFLICT` with each conflicting file, the upstream it belongs to and its line ranges, then the commits and files that changed in each upstream, then what the rebuild changed. A change counts as conflicting only where it clashes with upstream itself: the report applies each conflicting change's side of the clash before judging the next, and lists separately the changes that only wait on an earlier conflict. On a conflict it writes nothing and keeps its work repository, with the new upstream and every change that applies as it stands, and prints which changes to finish there, in order. When the generator fails after a clean apply, a map rule no longer matches or upstream added a Cursor name: fix the rule in the map's change with `--edit`, as for a conflict.
 
 Set `PSTACK_UPSTREAM` to a local clone of cursor/plugins to pull from it without a download.
 
