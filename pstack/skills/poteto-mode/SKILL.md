@@ -22,7 +22,7 @@ The remaining triggers live only here:
 - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
 - Before commit → **deslop** over the diff. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass.
-- Before hand-off → a review by agents that did not write the code. Spawn a fresh `poteto-agent` with the goal and the branch, from its merge base to its head, to review it and report each finding with the run that proves it. Run the **no-comments** skill over the same diff, whose Comment Sicko is the second fresh reader. Fix what they prove, then hand off.
+- Before hand-off → a review by agents that did not write the code, in this order. First run the **no-comments** skill over the branch's diff, from its merge base to its head, so the comment slop is gone before anyone reviews it. Then spawn one fresh `poteto-agent` per branch with the goal and the branch: it reviews the diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one. Fix what they prove and rerun those runs yourself; spawn another fresh pass only when a fix changed behaviour. Then hand off.
 - Shipping UI / IDE / CLI → **control-ui** or **control-cli**.
 - A number you measured → **benchmark-checklist**.
 - Handing off verified work → the **Shipping** playbook.
