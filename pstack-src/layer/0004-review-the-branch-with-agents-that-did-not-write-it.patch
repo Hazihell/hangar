@@ -12,10 +12,12 @@ comments itself and grepped, a pass it called circular, and never spawned
 Comment Sicko.
 
 poteto-mode's trigger becomes a review before every hand-off, in upstream's
-order: the no-comments skill runs first over the branch's diff, so its Comment
-Sicko strips the comment slop before anyone reviews, and then one fresh
-`poteto-agent` per branch reviews the diff and runs the change the way a user
-would, reporting each finding with the run that proves it. That agent is also
+order and one step after the other: the no-comments skill runs first over the
+branch's diff, the lead waits for Comment Sicko's report and commits the
+deletions it accepts, and only then one fresh `poteto-agent` per branch reviews
+the cleaned diff and runs the change the way a user would, reporting each
+finding with the run that proves it. The reviewer reviews what ships; spawned
+alongside Comment Sicko, it reads comments that are about to go. That agent is also
 the branch's verifier: Shipping's independent verifier and the reviewer are
 one agent, since running both did the same job twice. After the fixes the lead
 reruns those runs itself, and spawns another fresh pass only when a fix changed
@@ -28,7 +30,9 @@ because no route reviews a branch before it leaves the run. On the tree with a
 separate reviewer and verifier, the review and deslop steps passed in all five
 scenarios at n=1, but stack-invoice-numbering spawned ten agents and cost about
 three times the official plugin, and PM13 failed in review-late-fees because
-Comment Sicko ran after the reviewer. Pending: before and after at n=3 on the
+Comment Sicko ran after the reviewer. With no-comments first but no wait, the
+lead spawned both in one message and the reviewer read the pre-cleanup diff.
+Pending: before and after at n=3 on the
 scenarios that hand off code.
 ---
  pstack/skills/poteto-mode/SKILL.md                  | 3 ++-
@@ -37,7 +41,7 @@ scenarios that hand off code.
  3 files changed, 4 insertions(+), 3 deletions(-)
 
 diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
-index c433d52..0004725 100644
+index c433d52..38b5525 100644
 --- a/pstack/skills/poteto-mode/SKILL.md
 +++ b/pstack/skills/poteto-mode/SKILL.md
 @@ -21,7 +21,8 @@ The remaining triggers live only here:
@@ -46,7 +50,7 @@ index c433d52..0004725 100644
  - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
 -- Before commit → `/deslop` from the `cursor-team-kit` plugin. Before review → **no-comments**.
 +- Before commit → `/deslop` from the `cursor-team-kit` plugin.
-+- Before hand-off → a review by agents that did not write the code, in this order. First run the **no-comments** skill over the branch's diff, from its merge base to its head, so the comment slop is gone before anyone reviews it. Then spawn one fresh `poteto-agent` per branch with the goal and the branch: it reviews the diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one. Fix what they prove and rerun those runs yourself; spawn another fresh pass only when a fix changed behaviour. Then hand off.
++- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run the **no-comments** skill over the branch's diff, from its merge base to its head, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one. Fix what it proves and rerun those runs yourself; spawn another fresh pass only when a fix changed behaviour. Then hand off.
  - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
  - A number you measured → **benchmark-checklist**.
  - Handing off verified work → the **Shipping** playbook.
@@ -64,7 +68,7 @@ index 69f6aa4..900a53e 100644
  Title: `type(scope): subject`, naming a real symbol when one carries the change. Body: a one-minute briefing under 40 lines with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`.
  
 diff --git a/pstack/skills/poteto-mode/playbooks/shipping.md b/pstack/skills/poteto-mode/playbooks/shipping.md
-index 7571534..848790d 100644
+index 7571534..0522daf 100644
 --- a/pstack/skills/poteto-mode/playbooks/shipping.md
 +++ b/pstack/skills/poteto-mode/playbooks/shipping.md
 @@ -2,7 +2,7 @@
@@ -72,7 +76,7 @@ index 7571534..848790d 100644
  **You own what you hand off. Verify each change independently, then hand it off: a ready PR where the repository uses PRs, or a local merge where it does not. Nothing happens after the hand-off.**
  
 -1. **Verify each change independently before the hand-off.** One verifier per change, a background `poteto-agent` in its own worktree that did not write the code, runs the change the way a user would with the matching control skill (the **control-ui** or **control-cli** skill), parent against head, and reports `PASS`, `PASS+NOTES`, or `FAIL`. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build.
-+1. **Verify each change with one fresh agent before the hand-off.** This is poteto-mode's review before hand-off. After the **no-comments** pass, one background `poteto-agent` per change, in its own worktree, that did not write the code, reviews the diff and runs the change the way a user would with the matching control skill (the **control-ui** or **control-cli** skill), parent against head. It reports `PASS`, `PASS+NOTES`, or `FAIL`, each finding with the run that proves it. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build. Fix what it proves and rerun those runs yourself; a second fresh pass runs only when a fix changed behaviour.
++1. **Verify each change with one fresh agent before the hand-off.** This is poteto-mode's review before hand-off. Finish the **no-comments** pass first and commit the deletions you accept, so the verifier reviews what ships. Then one background `poteto-agent` per change, in its own worktree, that did not write the code, reviews the cleaned diff and runs the change the way a user would with the matching control skill (the **control-ui** or **control-cli** skill), parent against head. It reports `PASS`, `PASS+NOTES`, or `FAIL`, each finding with the run that proves it. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build. Fix what it proves and rerun those runs yourself; a second fresh pass runs only when a fix changed behaviour.
  2. **Re-check that the verdicts still describe the code.** A verdict covers a patch, and a chain rebase moves every PR above it to a new SHA without failing any check. Compare `git patch-id` at the verdict SHA with the current head before trusting an older verdict. When the patches differ only in tests, docs, or lint config, a lane's result stands if what it ran builds the same at both SHAs apart from noise. Noise is a difference that also shows up between two builds of the verdict SHA, or an embedded commit SHA. Report each kind of noise with its files, so a reader can check the call. The change itself still gets fresh checks and a review, because the old verdict never saw it. A lane with no build output, such as a dev server, cannot show this, so rerun it, and re-verify anything else that drifted.
  3. **Hand off, then stop.** Where the repository uses PRs, open each verified change as a ready PR per `playbooks/opening-a-pr.md`, based on the PR it builds on, if any. Where it does not, merge each verified branch into trunk locally, bottom-up, and run the repository's checks on the result. That is the end of the run: do not merge a PR, wait on CI or a review, or watch anything.
  
