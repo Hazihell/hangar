@@ -1,0 +1,51 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): the lead runs deslop before every commit, a delegate's
+ included
+
+poteto-mode runs deslop before each commit, but in the code playbooks the lead
+delegates implementation and the delegate makes the commits. worker.md tells a
+delegate that the bar in its kickoff is the whole bar, and kickoffs state the
+goal and the task, so delegated work reaches its first commit without the pass.
+In the lab, official-plugin runs of the feature and stacked-PR scenarios show
+the delegate committing first and deslop never running before a commit.
+
+The Before commit trigger now says the lead runs deslop itself before every
+commit: a delegate that writes code leaves it uncommitted and reports, and the
+lead commits after the pass. The Feature playbook's "commit liberally" follows
+the same order.
+
+Evidence: lab baseline w1. PM12 and OP3 (deslop before commit) failed in every
+official-plugin run, and in local runs that delegated, because the worker
+committed before any deslop pass. Pending: before and after at n=3.
+---
+ pstack/skills/poteto-mode/SKILL.md             | 2 +-
+ pstack/skills/poteto-mode/playbooks/feature.md | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index cb65fdd..da619ed 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -21,7 +21,7 @@ The remaining triggers live only here:
+ - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+-- Before commit → `/deslop` from the `cursor-team-kit` plugin.
++- Before commit → `/deslop` from the `cursor-team-kit` plugin. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass.
+ - Before hand-off → a review by agents that did not write the code. Spawn a fresh `poteto-agent` with the goal and the branch, from its merge base to its head, to review it and report each finding with the run that proves it. Run the **no-comments** skill over the same diff, whose Comment Sicko is the second fresh reader. Fix what they prove, then hand off.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+diff --git a/pstack/skills/poteto-mode/playbooks/feature.md b/pstack/skills/poteto-mode/playbooks/feature.md
+index 27d76a5..5d00b6f 100644
+--- a/pstack/skills/poteto-mode/playbooks/feature.md
++++ b/pstack/skills/poteto-mode/playbooks/feature.md
+@@ -9,7 +9,7 @@
+    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
+    - **Shared mutable state.** Default to splitting the target (the **separate-before-serializing-shared-state** principle skill). Serialize only for real invariants.
+    - **Smallest safe decomposition.** If one worker is best, name why.
+-4. Delegate code-writing to a subagent using your configured feature model (default `claude-opus-5-5-xhigh-fast`) with a specific scope (file paths, named data shape and its organizing structure per **principle-model-the-domain**, a state machine over scattered booleans, a table/registry over branching, a typed model over repeated shape assumptions, chosen before the delegate writes logic, and success criteria). Pick each subagent's reasoning level for the job, per the Subagents section. When the implementation admits multiple valid shapes (error handling, abstraction layer, test structure), delegate via the **arena** skill instead so the runners surface the alternatives and the cross-judge guards the pick. Mandatory: no skip-with-reason escape, and Laziness Protocol does not override it (the gain is review separation, not lines saved). A subagent forbidden to spawn satisfies this by owning the diff directly with the same review separation. No "standing by" reply that waits on a nested agent. Surgical edits, re-ground against the source for upstream-derived files. Port shared-primitive improvements to all consumers and verify each. Commit liberally.
++4. Delegate code-writing to a subagent using your configured feature model (default `claude-opus-5-5-xhigh-fast`) with a specific scope (file paths, named data shape and its organizing structure per **principle-model-the-domain**, a state machine over scattered booleans, a table/registry over branching, a typed model over repeated shape assumptions, chosen before the delegate writes logic, and success criteria). Pick each subagent's reasoning level for the job, per the Subagents section. When the implementation admits multiple valid shapes (error handling, abstraction layer, test structure), delegate via the **arena** skill instead so the runners surface the alternatives and the cross-judge guards the pick. Mandatory: no skip-with-reason escape, and Laziness Protocol does not override it (the gain is review separation, not lines saved). A subagent forbidden to spawn satisfies this by owning the diff directly with the same review separation. No "standing by" reply that waits on a nested agent. Surgical edits, re-ground against the source for upstream-derived files. Port shared-primitive improvements to all consumers and verify each. Commit liberally, each commit after your deslop pass.
+ 5. Verify on the matching surface. "Inconclusive" or wrong-surface is not a pass. Flag it.
+ 6. Rebase into small, ordered commits. Stack follow-ups.
+    Use the **sequence-verifiable-units** principle skill, building, verifying, and committing each small unit before the next.

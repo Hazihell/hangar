@@ -12,7 +12,7 @@ When the task matches no playbook, design one. The deliverable before any code i
 
 ## Start
 
-Open a todo list whose first item is to read the Principles section of the **poteto-mode** skill. Keep it with `TaskCreate`, one task per entry, and mark each entry done with `TaskUpdate` as it finishes. When those two are deferred tools, load them first with `ToolSearch` and `select:TaskCreate,TaskUpdate`. A session with `TodoWrite` instead uses that. With none of these tools, post the entries as a `- [ ]` checklist in a message before your next tool call, and post it again with `- [x]` as entries finish. Then add the phases below as todos.
+Open a list in the todo tool whose first item is to read the Principles section of the **poteto-mode** skill. Then add the phases below as todos.
 
 ## Phase A: Frame
 

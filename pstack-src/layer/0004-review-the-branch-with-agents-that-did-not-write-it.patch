@@ -1,0 +1,69 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): review the branch with agents that did not write it
+ before the hand-off
+
+Upstream asks for the no-comments pass "before review", a review that in its
+flow comes from people and bots after the PR opens. With the hand-off as the
+end of the run, nothing reviews the work before it reaches the person who
+asked, and a lead that reviews its own or its delegate's diff checks what it
+meant to build. In the lab's review scenario the official plugin stripped
+comments itself and grepped, a pass it called circular, and never spawned
+Comment Sicko.
+
+poteto-mode's trigger becomes a review before every hand-off: a fresh
+`poteto-agent` reviews the branch from its merge base and reports each finding
+with the run that proves it, and the no-comments skill runs over the same diff,
+its Comment Sicko being a second fresh reader. The lead spawns both, since a
+Claude Code subagent cannot spawn one of its own. Opening a PR and Shipping's
+hand-off step run it first.
+
+Evidence: lab baseline w1. In review-late-fees the official plugin skipped
+no-comments, Comment Sicko and interrogate, and NC1 and PM13 failed in every arm
+because no route reviews a branch before it leaves the run. Pending: before and
+after at n=3 on the scenarios that hand off code.
+---
+ pstack/skills/poteto-mode/SKILL.md                  | 3 ++-
+ pstack/skills/poteto-mode/playbooks/opening-a-pr.md | 2 +-
+ pstack/skills/poteto-mode/playbooks/shipping.md     | 2 +-
+ 3 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index c433d52..cb65fdd 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -21,7 +21,8 @@ The remaining triggers live only here:
+ - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+-- Before commit → `/deslop` from the `cursor-team-kit` plugin. Before review → **no-comments**.
++- Before commit → `/deslop` from the `cursor-team-kit` plugin.
++- Before hand-off → a review by agents that did not write the code. Spawn a fresh `poteto-agent` with the goal and the branch, from its merge base to its head, to review it and report each finding with the run that proves it. Run the **no-comments** skill over the same diff, whose Comment Sicko is the second fresh reader. Fix what they prove, then hand off.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+ - Handing off verified work → the **Shipping** playbook.
+diff --git a/pstack/skills/poteto-mode/playbooks/opening-a-pr.md b/pstack/skills/poteto-mode/playbooks/opening-a-pr.md
+index 69f6aa4..0eba082 100644
+--- a/pstack/skills/poteto-mode/playbooks/opening-a-pr.md
++++ b/pstack/skills/poteto-mode/playbooks/opening-a-pr.md
+@@ -2,7 +2,7 @@
+ 
+ Invoked at the end of every other playbook, where the repository uses PRs. Where it does not, the hand-off is a local merge, per the Shipping playbook's hand-off step.
+ 
+-Work from a git worktree off trunk, and keep unrelated work out of it. Rebase into small, landable commits. Run `/deslop` from `cursor-team-kit` over the diff before commit.
++Work from a git worktree off trunk, and keep unrelated work out of it. Rebase into small, landable commits. Run poteto-mode's review before hand-off before you open the PR. Run `/deslop` from `cursor-team-kit` over the diff before commit.
+ 
+ Title: `type(scope): subject`, naming a real symbol when one carries the change. Body: a one-minute briefing under 40 lines with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`.
+ 
+diff --git a/pstack/skills/poteto-mode/playbooks/shipping.md b/pstack/skills/poteto-mode/playbooks/shipping.md
+index 7571534..4de5dcf 100644
+--- a/pstack/skills/poteto-mode/playbooks/shipping.md
++++ b/pstack/skills/poteto-mode/playbooks/shipping.md
+@@ -4,6 +4,6 @@
+ 
+ 1. **Verify each change independently before the hand-off.** One verifier per change, a background `poteto-agent` in its own worktree that did not write the code, runs the change the way a user would with the matching control skill (the **control-ui** or **control-cli** skill), parent against head, and reports `PASS`, `PASS+NOTES`, or `FAIL`. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build.
+ 2. **Re-check that the verdicts still describe the code.** A verdict covers a patch, and a chain rebase moves every PR above it to a new SHA without failing any check. Compare `git patch-id` at the verdict SHA with the current head before trusting an older verdict. When the patches differ only in tests, docs, or lint config, a lane's result stands if what it ran builds the same at both SHAs apart from noise. Noise is a difference that also shows up between two builds of the verdict SHA, or an embedded commit SHA. Report each kind of noise with its files, so a reader can check the call. The change itself still gets fresh checks and a review, because the old verdict never saw it. A lane with no build output, such as a dev server, cannot show this, so rerun it, and re-verify anything else that drifted.
+-3. **Hand off, then stop.** Where the repository uses PRs, open each verified change as a ready PR per `playbooks/opening-a-pr.md`, based on the PR it builds on, if any. Where it does not, merge each verified branch into trunk locally, bottom-up, and run the repository's checks on the result. That is the end of the run: do not merge a PR, wait on CI or a review, or watch anything.
++3. **Hand off, then stop.** Run poteto-mode's review before hand-off first. Where the repository uses PRs, open each verified change as a ready PR per `playbooks/opening-a-pr.md`, based on the PR it builds on, if any. Where it does not, merge each verified branch into trunk locally, bottom-up, and run the repository's checks on the result. That is the end of the run: do not merge a PR, wait on CI or a review, or watch anything.
+ 
+ **Reply:** each change's verdict and who produced it, and the hand-off: the PR links, or the local merge commits and their checks.

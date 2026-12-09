@@ -1,0 +1,84 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): keep playbook steps in the todo tool
+
+poteto-mode copies a playbook's steps into "the todolist tool", and arena,
+swarm and figure-it-out open "a todolist", Cursor's names for its todo tool. A
+Claude Code session reads no tool by that name, and in the lab the step of
+copying the playbook into a todo list failed in nearly every arm.
+
+The skills now name the todo tool generically, so the steps go into whichever
+todo tool the harness gives the session: one item per step, written before the
+next tool call, marked done as each finishes, loaded first when the tool is
+deferred, and posted as a checklist when the session has none.
+
+Evidence: lab baseline w1. PM3 and FE3 (playbook steps in a todo list) failed in
+nearly every run: the session offered no todo tool and the reply-checklist
+fallback was ignored. Pending: before and after at n=3 with a todo tool present.
+---
+ pstack/skills/arena/SKILL.md         | 2 +-
+ pstack/skills/figure-it-out/SKILL.md | 4 ++--
+ pstack/skills/poteto-mode/SKILL.md   | 2 +-
+ pstack/skills/swarm/SKILL.md         | 2 +-
+ 4 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/pstack/skills/arena/SKILL.md b/pstack/skills/arena/SKILL.md
+index e908a7c..5520a1b 100644
+--- a/pstack/skills/arena/SKILL.md
++++ b/pstack/skills/arena/SKILL.md
+@@ -6,7 +6,7 @@ disable-model-invocation: true
+ 
+ # Arena
+ 
+-Open a todolist with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
++Open a list in the todo tool with one entry per phase (Frame, Fan out, Cross-judge, Pick, Graft, Verify) before launching anything.
+ 
+ ## Phase A: Frame
+ 
+diff --git a/pstack/skills/figure-it-out/SKILL.md b/pstack/skills/figure-it-out/SKILL.md
+index 625a53c..6763fa0 100644
+--- a/pstack/skills/figure-it-out/SKILL.md
++++ b/pstack/skills/figure-it-out/SKILL.md
+@@ -10,7 +10,7 @@ When the task matches no playbook, design one. The deliverable before any code i
+ 
+ ## Start
+ 
+-Open a todolist whose first item is to read the Principles section of the **poteto-mode** skill. Then add the phases below as todos.
++Open a list in the todo tool whose first item is to read the Principles section of the **poteto-mode** skill. Then add the phases below as todos.
+ 
+ ## Phase A: Frame
+ 
+@@ -31,7 +31,7 @@ Decompose into atomic, independently-landable units. Sequence riskiest-unknown-f
+ - Decide what fans out. Parallelize only across seams, and give each worker its own worktree or branch (the **separate-before-serializing-shared-state** principle skill). Don't over-fan. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.
+ - Write the designed phase list down. That list is what the human reviews.
+ 
+-Then execute the design. Add its steps to the todolist as concrete items between the Phase C and Phase D entries. Run each under the Phase C loop discipline, and weave the Phase D log through them, a row as each step lands, rather than saving the whole trail for the end.
++Then execute the design. Add its steps to the todo list as concrete items between the Phase C and Phase D entries. Run each under the Phase C loop discipline, and weave the Phase D log through them, a row as each step lands, rather than saving the whole trail for the end.
+ 
+ ## Phase C: Run the loop
+ 
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index da619ed..afd70db 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -105,6 +105,6 @@ Write short declarative sentences with no long dash and no colon as a connector.
+ 
+ ## Playbooks
+ 
+-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todolist tool first. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
++Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todo tool first, one item per step, before your next tool call, and mark each item done as it finishes. Load the todo tool first when it is deferred. With no todo tool, post the steps as a `- [ ]` checklist instead. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
+ 
+ Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
+diff --git a/pstack/skills/swarm/SKILL.md b/pstack/skills/swarm/SKILL.md
+index cf1deb7..d1353b0 100644
+--- a/pstack/skills/swarm/SKILL.md
++++ b/pstack/skills/swarm/SKILL.md
+@@ -8,7 +8,7 @@ disable-model-invocation: true
+ 
+ ## Start
+ 
+-Open a todolist with one entry per phase before launching anything.
++Open a list in the todo tool with one entry per phase before launching anything.
+ 
+ 1. Frame
+ 2. Fan out

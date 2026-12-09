@@ -10,7 +10,7 @@ To run a skill this one names (**<name>** or `/<name>`), read `../<name>/SKILL.m
 
 ## Start
 
-Open a todo list with one entry per phase before launching anything. Keep it with `TaskCreate`, one task per entry, and mark each entry done with `TaskUpdate` as it finishes. When those two are deferred tools, load them first with `ToolSearch` and `select:TaskCreate,TaskUpdate`. A session with `TodoWrite` instead uses that. With none of these tools, post the entries as a `- [ ]` checklist in a message before your next tool call, and post it again with `- [x]` as entries finish.
+Open a list in the todo tool with one entry per phase before launching anything.
 
 1. Frame
 2. Fan out

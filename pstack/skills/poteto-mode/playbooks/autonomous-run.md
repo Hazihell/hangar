@@ -2,8 +2,8 @@
 
 **You own the exit condition. Define done, then drive to it without stopping.**
 
-1. State the exit condition as a checkable predicate before the first iteration (tests green, repro fixed, all N PRs merged, pixel-diff zero).
-2. Pick the wake mechanism: a background shell command (`run_in_background: true`), which wakes you when it exits, so a heartbeat is a background `sleep`. An event to watch (CI, a merge, a ref advancing) gets a watcher subagent that wakes you on the event (`subagent_type: "ci-watcher"` for CI), with a long time-based heartbeat as fallback. No event gets a fixed-interval heartbeat sized to when the result is worth re-checking. Pick each subagent's reasoning level for the job, per the Subagents section.
+1. State the exit condition as a checkable predicate before the first iteration (tests green, repro fixed, all N PRs ready, pixel-diff zero).
+2. Run the iterations back to back in this session. A slow check runs as a background command while you keep working, and its exit brings back its result. Do not wait on an outside event, such as CI, a review, or a merge. Pick each subagent's reasoning level for the job, per the Subagents section.
 3. Each iteration makes the smallest change the evidence justifies, verifies it against the predicate, commits if it advanced, discards changes that didn't help. Belt-and-suspenders that "might help" gets reverted, not left to ride.
    Sequence the work via the **sequence-verifiable-units** principle skill, verifying each unit before the next instead of batching checks at the end.
 4. Mid-run discoveries that support the goal are yours. Address broken skills, related bugs, flaky verifiers, review noise, tooling failures, orphaned follow-ups, and fixable drift yourself via poteto-mode. Put out-of-band fixes in their own PR. Do not park reversible work for the human or stop to ask. Surface only irreversible actions, genuine product or preference calls no experiment can settle, or a real dead end. Keep the predicate as the main drive, and return to it after each side fix.

@@ -1,0 +1,81 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): cap every role at effort high and run panels on Claude
+ models
+
+Upstream's defaults run code, prose and judgment at xhigh, let any role climb
+to xhigh for hard work, and seat a Gemini model on every review and design
+panel. This stack never runs above effort high, and its sessions run Claude
+models only.
+
+The models rule now sets every role to effort high at most, and the review and
+design panels (arena runners, interrogate reviewers) seat Fable, Opus and
+Sonnet, three Claude models, where upstream's third seat was Gemini. The map
+rewrites poteto-mode's "match the model to the job" rule to lower effort for
+easy work and never raise it past high, and its Fable exception to count two
+Opus runs at high. The build fails when a rendered skill or agent still says
+xhigh.
+
+Evidence: a scope change. This stack runs on Claude models only, and no role
+runs above effort high.
+---
+ pstack/docs/harness/montroop.mjs |  8 +++++++-
+ pstack/rules/pstack-models.md    | 18 +++++++++---------
+ 2 files changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/pstack/docs/harness/montroop.mjs b/pstack/docs/harness/montroop.mjs
+index 4d842a3..236d9b4 100644
+--- a/pstack/docs/harness/montroop.mjs
++++ b/pstack/docs/harness/montroop.mjs
+@@ -91,7 +91,12 @@ export const RULES = [
+   {
+     file: "skills/poteto-mode/SKILL.md",
+     from: /\*\*Match the model to the job\.\*\* Start from the role's line or default, keep its family, and set the level the job needs\.[\s\S]*?then omit `model`\. Say so\./g,
+-    to: "**Match the model to the job.** Start from the role's model and effort, keep its family, and set the effort the job needs. Panel seats keep their listed effort. Raise any other role one step, up to `xhigh`, for the hardest or subtlest work, lower it one step for judgment, and two or more steps for routine work. No role runs above `xhigh`. Verification always runs on {{swarm workers}}. If a spawn rejects a model, never pass it again. Fall back to `opus`, then omit `model`, and say so.",
++    to: "**Match the model to the job.** Start from the role's model and effort, keep its family, and set the effort the job needs. Panel seats keep their listed effort. Lower any other role one step for judgment, and two or more steps for routine work. No role runs above `high`, so the hardest work stays at `high`. Verification always runs on {{swarm workers}}. If a spawn rejects a model, never pass it again. Fall back to `opus`, then omit `model`, and say so.",
++  },
++  {
++    file: "skills/poteto-mode/SKILL.md",
++    from: "two Opus 5.5 xhigh runs of the same brief failed its check.",
++    to: "two Opus 5.5 runs at effort `high` of the same brief failed its check.",
+   },
+   {
+     file: "skills/poteto-mode/SKILL.md",
+@@ -261,6 +266,7 @@ export const RESIDUE = [
+   { key: "agent-transcripts", re: /agent-transcripts/ },
+   { key: "Cursor", re: /\bCursor\b|cursor-team-kit/ },
+   { key: "/loop", re: /`\/loop\b/ },
++  { key: "an effort above high", re: /\bxhigh\b|effort `max`|`max` effort/ },
+   { key: "create-skill", re: /\bcreate-skill\b/ },
+   { key: "/visualize", re: /\/visualize\b/ },
+   { key: "another vendor", re: /(another|other|parent's) vendor|vendor other than|another vendor's/ },
+diff --git a/pstack/rules/pstack-models.md b/pstack/rules/pstack-models.md
+index 07aa544..7358122 100644
+--- a/pstack/rules/pstack-models.md
++++ b/pstack/rules/pstack-models.md
+@@ -1,16 +1,16 @@
+ # pstack models for Montroop sessions. Build input: the generator writes each role's value into the skills that
+ # name the role, so this file never reaches a session. Edit a line and rebuild to change a role's model.
+-# Claude Code runs Claude models only, so upstream's Gemini seats run on the parent chat's model and its
+-# cross-vendor judge comes from the other Claude model family.
++# Claude models only, each at effort `high` at most: never `xhigh` or `max`. Upstream's Gemini panel seats map to
++# Sonnet, and its cross-vendor judge comes from the other Claude model family.
+ # A value is `<model> <effort>`, the `model` and `effort` of a subagent spawn. `inherit-parent` runs the role on the
+ # parent chat's model: the spawn omits `model`. A list gives a panel, one seat per entry.
+-feature, refactoring: opus xhigh
+-bug-fix: opus xhigh
+-perf-issue: opus xhigh
+-hillclimb: opus xhigh
+-judgment and prose: opus xhigh
++feature, refactoring: opus high
++bug-fix: opus high
++perf-issue: opus high
++hillclimb: opus high
++judgment and prose: opus high
+ dispatch: opus medium
+-arena runners: fable high, opus high, inherit-parent
++arena runners: fable high, opus high, sonnet high
+ arena cross-judge pool: opus high, fable high
+ swarm workers: opus high
+-interrogate reviewers: fable high, opus high, inherit-parent
++interrogate reviewers: fable high, opus high, sonnet high

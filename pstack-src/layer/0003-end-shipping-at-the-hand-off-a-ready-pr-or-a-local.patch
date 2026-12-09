@@ -1,0 +1,159 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): end Shipping at the hand-off, a ready PR or a local
+ merge
+
+Upstream's Shipping and Autopilot-full playbooks carry a change past its PR:
+they land verified stacks bottom-up, read merges back, retarget bases, arm
+auto-merge, and merge once CI and the verdicts clear. Here a session's job ends
+when it hands the work to the person who asked: a ready PR where the repository
+uses PRs, or a local merge where it does not. Merging PRs belongs to people, and
+a session that merges or waits on a merge outlives its task.
+
+Shipping now verifies each change with an agent that did not write it,
+re-checks old verdicts with the patch-id rule, and hands off: ready PRs per
+Opening a PR, or a local merge into trunk with the repository's checks run on
+the result, then stops. Autopilot-full's owners hand off instead of merging,
+Autopilot-stack keeps only its stacking rule, Opening a PR names the ready PR
+as the hand-off and points repositories without PRs at the local merge, and
+the poteto-mode trigger routes handing off verified work to Shipping.
+
+Evidence: a scope change. A run hands its verified work to the person who asked;
+merging, answering review and watching CI after that are theirs.
+---
+ pstack/docs/harness/montroop.mjs                 |  1 -
+ pstack/skills/poteto-mode/SKILL.md               |  2 +-
+ .../poteto-mode/playbooks/autonomous-run.md      |  2 +-
+ .../poteto-mode/playbooks/autopilot-full.md      | 16 +++++++---------
+ .../poteto-mode/playbooks/autopilot-stack.md     |  7 +++----
+ .../skills/poteto-mode/playbooks/opening-a-pr.md |  4 ++--
+ pstack/skills/poteto-mode/playbooks/shipping.md  | 13 +++++--------
+ 7 files changed, 19 insertions(+), 26 deletions(-)
+
+diff --git a/pstack/docs/harness/montroop.mjs b/pstack/docs/harness/montroop.mjs
+index 975f55f..4d842a3 100644
+--- a/pstack/docs/harness/montroop.mjs
++++ b/pstack/docs/harness/montroop.mjs
+@@ -116,7 +116,6 @@ export const RULES = [
+ 
+   // Cloud agents become background agents in their own worktrees.
+   { file: "skills/poteto-mode/playbooks/autopilot-full.md", from: "Each owner is a Cursor cloud agent that builds,", to: `Each owner is ${WORKTREE_AGENT} that builds,` },
+-  { file: "skills/poteto-mode/playbooks/shipping.md", from: "One verifier per PR, each a Cursor cloud agent, runs", to: `One verifier per PR, each ${WORKTREE_AGENT}, runs` },
+   {
+     file: "skills/poteto-mode/playbooks/autopilot-full.md",
+     from: "Assume the VM dies. Soon after starting, push and start a decision trail in the root agent's store (path in the system prompt)",
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index c3828b2..c433d52 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -24,7 +24,7 @@ The remaining triggers live only here:
+ - Before commit → `/deslop` from the `cursor-team-kit` plugin. Before review → **no-comments**.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+-- Landing a green stack → the **Shipping** playbook.
++- Handing off verified work → the **Shipping** playbook.
+ - Long or unattended work → **show-me-your-work**.
+ 
+ ## Principles
+diff --git a/pstack/skills/poteto-mode/playbooks/autonomous-run.md b/pstack/skills/poteto-mode/playbooks/autonomous-run.md
+index 909ce17..5f58697 100644
+--- a/pstack/skills/poteto-mode/playbooks/autonomous-run.md
++++ b/pstack/skills/poteto-mode/playbooks/autonomous-run.md
+@@ -2,7 +2,7 @@
+ 
+ **You own the exit condition. Define done, then drive to it without stopping.**
+ 
+-1. State the exit condition as a checkable predicate before the first iteration (tests green, repro fixed, all N PRs merged, pixel-diff zero).
++1. State the exit condition as a checkable predicate before the first iteration (tests green, repro fixed, all N PRs ready, pixel-diff zero).
+ 2. Run the iterations back to back in this session. A slow check runs as a background command while you keep working, and its exit brings back its result. Do not wait on an outside event, such as CI, a review, or a merge. Pick each subagent's reasoning level for the job, per the Subagents section.
+ 3. Each iteration makes the smallest change the evidence justifies, verifies it against the predicate, commits if it advanced, discards changes that didn't help. Belt-and-suspenders that "might help" gets reverted, not left to ride.
+    Sequence the work via the **sequence-verifiable-units** principle skill, verifying each unit before the next instead of batching checks at the end.
+diff --git a/pstack/skills/poteto-mode/playbooks/autopilot-full.md b/pstack/skills/poteto-mode/playbooks/autopilot-full.md
+index d460740..f8e582b 100644
+--- a/pstack/skills/poteto-mode/playbooks/autopilot-full.md
++++ b/pstack/skills/poteto-mode/playbooks/autopilot-full.md
+@@ -1,23 +1,21 @@
+ ### Autopilot-full
+ 
+-**You own the verdicts, never the PRs. One owner carries each PR from build to merge, and nothing merges until your swarm, which never wrote the code, has proven the code that lands.**
++**You own the verdicts, never the PRs. One owner carries each PR from build to hand-off, and nothing is handed off until your swarm, which never wrote the code, has proven it.**
+ 
+ A verdict covers one patch. Step 4 runs a full swarm once, and again only for a major change. The patch-id rule in `playbooks/shipping.md` can carry a lane's result.
+ 
+-1. **The operator's gates come first.** The grant covers only the queue's items, so items the operator names as theirs and PRs outside the queue stop at merge-ready. A request to state the plan is not a go.
+-2. **Spawn one owner per PR, and keep its work where a replacement can find it.** Resolve the forge once for the program. GitHub CLI (`gh`) is the default. If `command -v origin` succeeds and Origin can resolve the repository, use `origin pr` for every PR operation. Otherwise stay on `gh` and record the fallback. Never require Graphite (`gt`). Each owner is a Cursor cloud agent that builds, opens its PR per `playbooks/opening-a-pr.md`, proves the change on the real artifact, and merges once steps 4 and 5 clear it. Where that playbook says to report a rebase, the owner rebases its own branch and publishes it with `git push --force-with-lease`.
++1. **The operator's gates come first.** The grant covers only the queue's items. A request to state the plan is not a go.
++2. **Spawn one owner per PR, and keep its work where a replacement can find it.** Resolve the forge once for the program. GitHub CLI (`gh`) is the default. If `command -v origin` succeeds and Origin can resolve the repository, use `origin pr` for every PR operation. Otherwise stay on `gh` and record the fallback. Never require Graphite (`gt`). Each owner is a Cursor cloud agent that builds, opens its PR per `playbooks/opening-a-pr.md`, proves the change on the real artifact, and hands it off once steps 4 and 5 clear it. Where that playbook says to report a rebase, the owner rebases its own branch and publishes it with `git push --force-with-lease`.
+ 
+-   The code is ready only after the slop-strip (the `deslop` skill from the `cursor-team-kit` plugin (`/deslop`)) and the `/no-comments` pass, so the full swarm runs on finished code. Then rebase onto current trunk and report the code-ready head before self-proof, so verification runs on the base the patch lands on. Report every later head, and merge-ready once self-proof is done. Fix rounds stay on that base unless trunk conflicts or lands a known concurrent change to the same files, because each rebase invalidates what was verified. Run the repo's checks for the touched paths on the committed head before the code-ready push and before a later push that needs a verifier.
++   The code is ready only after the slop-strip (the `deslop` skill from the `cursor-team-kit` plugin (`/deslop`)) and the `/no-comments` pass, so the full swarm runs on finished code. Then rebase onto current trunk and report the code-ready head before self-proof, so verification runs on the base the patch lands on. Report every later head, and ready once self-proof is done. Fix rounds stay on that base unless trunk conflicts or lands a known concurrent change to the same files, because each rebase invalidates what was verified. Run the repo's checks for the touched paths on the committed head before the code-ready push and before a later push that needs a verifier.
+ 
+    Assume the VM dies. Soon after starting, push and start a decision trail in the root agent's store (path in the system prompt) per the **show-me-your-work** skill, then push each finished unit before you start the next. Whoever spawns a subagent records its id, state, and a stuck-after runtime from past runs of its kind in that store, so the root can probe it if the parent dies. Force-push only your own branch, with `--force-with-lease` pinned to the SHA you last pushed or took over, and on any push you did not make, stop and report to the root.
+ 3. **Run owners in parallel off trunk, never stacked,** so each PR lands on its own.
+-4. **Swarm-verify once.** A full swarm runs once, at the code-ready head. Another full swarm runs only for new behavior, a redesign, or a large new diff. A rebase, a merge-conflict resolution, or a minor fix gets a single verifier at the new head, and a wording-only change gets none. Fan out independent verifiers at the code-ready SHA per the **swarm** skill. They re-run the gates, prove the load-bearing behavior live on the real surface through its control skill (such as `control-ui` or `control-cli` from `cursor-team-kit`) or a named driver, and audit the diff. The verdict is not clean without the live lane, or before you audit the merge-ready report's receipts, because no lane trusts a claim it has not checked.
++4. **Swarm-verify once.** A full swarm runs once, at the code-ready head. Another full swarm runs only for new behavior, a redesign, or a large new diff. A rebase, a merge-conflict resolution, or a minor fix gets a single verifier at the new head, and a wording-only change gets none. Fan out independent verifiers at the code-ready SHA per the **swarm** skill. They re-run the gates, prove the load-bearing behavior live on the real surface through its control skill (such as `control-ui` or `control-cli` from `cursor-team-kit`) or a named driver, and audit the diff. The verdict is not clean without the live lane, or before you audit the ready report's receipts, because no lane trusts a claim it has not checked.
+ 
+    Block a PR only for a problem you can show, with a failing run at the head or a doc line the PR made wrong. A problem the PR's base already has, whether trunk or the PR below it in a stack, doesn't block unless the PR copies it or newly reaches it. Only a bug a user would hit, a failed gate, or a wrong shipped doc blocks, and everything else goes in a follow-up.
+-5. **The owner merges only what you verified, tested on the trunk it lands on.** Once the swarm's lanes have started, merge prep rebases onto current trunk and reports the new head.
+-
+-   Right before merging, fetch trunk and ask whether its changes can affect the patch, because rebasing for every trunk move never ends. Rebase and rerun the patch's checks when the code that would land was never tested, as with a conflict or a file both sides changed. A lockfile both sides changed needs no rebase when a frozen install passes on the merge result and the packages the PR changes resolve there as on the head, because that install tests the lockfile that would land, and a failing install means the rebase must repair it. When trunk changed a caller of the patch or something the patch depends on, such as code it calls or a dependency version, run the patch's checks on the merge result and merge on a pass. Otherwise merge. If trunk would force a third rebase past merge prep, hold and report to the root, which sequences the colliding work.
++5. **Hand off only what you verified, per `playbooks/shipping.md`.** Each owner leaves its PR ready at the verified head, or, in a repository without PRs, its branch ready for the local merge that Shipping's hand-off makes. Nobody merges a PR. When trunk moved in a way that can affect the patch, such as a conflict or a file both sides changed, the owner rebases, reruns the patch's checks, and gets a fresh verdict per the patch-id rule before the hand-off.
+ 6. **Run the root layer.** Anything that loosens a gate, such as a raised budget or an allowlist entry, needs a verifier's proof and then your fresh countersign, because the owner is the one who wants green. Under a grant that covers approvals, that countersign is the approval, and the owner's record of it points at your countersign for a lane to check. A disabled or soft-failed check always comes out, because it stops guarding every case. Never give or bypass an approval the forge enforces, because no countersign covers it.
+ 7. **Stand down at once on the operator's stop.** A hold reaches every owner as a zero-writes order. Each reports where it stands and keeps its brief until the operator releases it.
+ 
+-**Reply:** catch the operator up per the **ketchup** skill, covering each PR's state and verdict, what merged, countersigns and why, open operator gates, and parked follow-ups, with links to each PR and the trails.
++**Reply:** catch the operator up per the **ketchup** skill, covering each PR's state and verdict, what was handed off, countersigns and why, open operator gates, and parked follow-ups, with links to each PR and the trails.
+diff --git a/pstack/skills/poteto-mode/playbooks/autopilot-stack.md b/pstack/skills/poteto-mode/playbooks/autopilot-stack.md
+index b859ceb..3894eb1 100644
+--- a/pstack/skills/poteto-mode/playbooks/autopilot-stack.md
++++ b/pstack/skills/poteto-mode/playbooks/autopilot-stack.md
+@@ -1,8 +1,7 @@
+ ### Autopilot-stack
+ 
+-Run the Autopilot-full playbook, but do not merge.
++Run the Autopilot-full playbook with one change.
+ 
+-1. **In place of step 5, stop at verified.** Stop when each PR is verified at its current head, then hand the PRs to the operator. After the handoff, nobody pushes without the operator's go.
+-2. **Stack a PR only when it builds on another PR.** This is the one exception to step 3. Base the PR on the other PR's branch in place of trunk, per `playbooks/opening-a-pr.md`. In place of step 2's rebase onto trunk, each PR rebases onto its parent PR's branch, and the stack root rebases onto trunk. A new head on the lower PR restacks the PRs above it, and a PR whose `git patch-id` the restack leaves unchanged keeps its verdict.
++**Stack a PR only when it builds on another PR.** This is the one exception to step 3. Base the PR on the other PR's branch in place of trunk, per `playbooks/opening-a-pr.md`. In place of step 2's rebase onto trunk, each PR rebases onto its parent PR's branch, and the stack root rebases onto trunk. A new head on the lower PR restacks the PRs above it, and a PR whose `git patch-id` the restack leaves unchanged keeps its verdict. After the hand-off, nobody pushes without the operator's go.
+ 
+-**Reply:** list each PR with its verdict, in place of what merged.
++**Reply:** list each PR with its verdict.
+diff --git a/pstack/skills/poteto-mode/playbooks/opening-a-pr.md b/pstack/skills/poteto-mode/playbooks/opening-a-pr.md
+index 3d73ede..69f6aa4 100644
+--- a/pstack/skills/poteto-mode/playbooks/opening-a-pr.md
++++ b/pstack/skills/poteto-mode/playbooks/opening-a-pr.md
+@@ -1,9 +1,9 @@
+ ### Opening a PR
+ 
+-Invoked at the end of every other playbook.
++Invoked at the end of every other playbook, where the repository uses PRs. Where it does not, the hand-off is a local merge, per the Shipping playbook's hand-off step.
+ 
+ Work from a git worktree off trunk, and keep unrelated work out of it. Rebase into small, landable commits. Run `/deslop` from `cursor-team-kit` over the diff before commit.
+ 
+ Title: `type(scope): subject`, naming a real symbol when one carries the change. Body: a one-minute briefing under 40 lines with these `##` headings in order, dropping empty ones: `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer would otherwise ask about), `## Blast Radius`, `## Verification`.
+ 
+-Stack follow-ups by base branch. Open PRs ready, through the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when Origin's CLI resolves the repository.
++Stack follow-ups by base branch. Open PRs ready, through the run's PR tool with `draft: false`. Without one, use `gh pr create` without `--draft`, or `origin pr create --status open` when Origin's CLI resolves the repository. The ready PR is the hand-off: nothing comes after it.
+diff --git a/pstack/skills/poteto-mode/playbooks/shipping.md b/pstack/skills/poteto-mode/playbooks/shipping.md
+index 927f654..7571534 100644
+--- a/pstack/skills/poteto-mode/playbooks/shipping.md
++++ b/pstack/skills/poteto-mode/playbooks/shipping.md
+@@ -1,12 +1,9 @@
+ ### Shipping
+ 
+-**You own what lands. Verify each PR independently, land only the verified run from the root, then keep your hands off the stack.**
++**You own what you hand off. Verify each change independently, then hand it off: a ready PR where the repository uses PRs, or a local merge where it does not. Nothing happens after the hand-off.**
+ 
+-1. **Resolve the forge, then verify each PR independently before it lands.** GitHub CLI (`gh`) is the default. If `command -v origin` succeeds and Origin can resolve the repository, use `origin pr` for every PR operation. Otherwise stay on `gh` and record the fallback. Never require Graphite (`gt`). One verifier per PR, each a Cursor cloud agent, runs the change the way a user would with the matching control skill (such as `control-ui` or `control-cli` from `cursor-team-kit`), parent against head, and posts `PASS`, `PASS+NOTES`, or `FAIL` on that PR. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build.
+-2. **Land only the contiguous verified run rooted at the bottom.** Walk up from the lowest unmerged PR and stop at the first one without `PASS` or `PASS+NOTES`. The PRs below it are the run, and the top one is the ceiling. A verified PR above an unverified one waits, because it cannot land without the code below it. One whose branch neither holds nor needs that code can move onto trunk and land on its own. It needs a fresh verdict first, because its old one ran with that code beneath it and trunk does not have it.
+-3. **Re-check that the verdicts still describe the code.** A verdict covers a patch, and a chain rebase moves every PR above it to a new SHA without failing any check. Compare `git patch-id` at the verdict SHA with the current head before trusting an older verdict. When the patches differ only in tests, docs, or lint config, a lane's result stands if what it ran builds the same at both SHAs apart from noise. Noise is a difference that also shows up between two builds of the verdict SHA, or an embedded commit SHA. Report each kind of noise with its files, so a reader can check the call. The change itself still gets fresh checks and a review, because the old verdict never saw it. A lane with no build output, such as a dev server, cannot show this, so rerun it, and re-verify anything else that drifted.
+-4. **Land bottom-up, one PR at a time.** Always merge the run's lowest unmerged PR, with `origin pr merge <pr>` or `gh pr merge <pr> --squash`. On Origin the plain command also merges every PR below the one you name, and on GitHub a PR whose base is still its parent's branch merges into that branch, not trunk. Read the PR back for the result (`origin pr view <pr>` or `gh pr view <pr> --json state,mergedAt,baseRefName`), because a merge command can report success when a merge queue only queued the PR, and a requested auto-merge is not a merge. A landed PR reads merged with trunk as its base, not its parent's branch. Arm `--auto` (Origin merge-when-ready or GitHub auto-merge) only on a PR whose verdict covers its current head, because it lands whatever head is ready. After a merge lands, retarget the PR whose base was the merged branch to trunk (`origin pr edit <pr> --base <trunk>` or `gh pr edit <pr> --base <trunk>`), move its patch onto the merge result, and push with `--force-with-lease`. The verdict covers the patch, not its commits, so step 3's patch-id rule decides whether the verdict survives. Merge it once its checks pass and its verdict survives.
+-5. **Leave the stack alone while it lands.** Step 4's move of the next PR is the only change to a branch or base, because a merge lands whatever its branch and base hold at that moment, verdict or not. Read each PR back after its merge, until the ceiling reads merged. A base that moves to trunk when its parent merges is expected, not damage to repair. If a merge stalls, find out why before you change anything.
+-6. **Stop at the ceiling.** Extending the run takes new verdicts, so it is a new pass through step 1.
++1. **Verify each change independently before the hand-off.** One verifier per change, a background `poteto-agent` in its own worktree that did not write the code, runs the change the way a user would with the matching control skill (the **control-ui** or **control-cli** skill), parent against head, and reports `PASS`, `PASS+NOTES`, or `FAIL`. Only a verdict from an agent that did not write the code counts, because an author checks what it meant to build.
++2. **Re-check that the verdicts still describe the code.** A verdict covers a patch, and a chain rebase moves every PR above it to a new SHA without failing any check. Compare `git patch-id` at the verdict SHA with the current head before trusting an older verdict. When the patches differ only in tests, docs, or lint config, a lane's result stands if what it ran builds the same at both SHAs apart from noise. Noise is a difference that also shows up between two builds of the verdict SHA, or an embedded commit SHA. Report each kind of noise with its files, so a reader can check the call. The change itself still gets fresh checks and a review, because the old verdict never saw it. A lane with no build output, such as a dev server, cannot show this, so rerun it, and re-verify anything else that drifted.
++3. **Hand off, then stop.** Where the repository uses PRs, open each verified change as a ready PR per `playbooks/opening-a-pr.md`, based on the PR it builds on, if any. Where it does not, merge each verified branch into trunk locally, bottom-up, and run the repository's checks on the result. That is the end of the run: do not merge a PR, wait on CI or a review, or watch anything.
+ 
+-**Reply:** the verified run and its ceiling, each PR's verdict and who produced it, what landed and how you confirmed it, and what the next gap needs.
++**Reply:** each change's verdict and who produced it, and the hand-off: the PR links, or the local merge commits and their checks.

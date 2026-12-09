@@ -5,10 +5,10 @@
 | Path | What it is |
 | --- | --- |
 | `UPSTREAM` | The upstream repository, the pinned commit, and the paths vendored from it, one `paths.<upstream>=` line per upstream (pstack, and the cursor-team-kit pieces pstack calls) |
-| `upstream/` | Those paths at that commit, unedited: [cursor/plugins](https://github.com/cursor/plugins)' `pstack/` folder, its harness-tree generator `scripts/generate-pstack-harness-trees.mjs`, and the cursor-team-kit skills and agent that pstack calls |
+| `upstream/` | Those paths at that commit, unedited: [cursor/plugins](https://github.com/cursor/plugins)' `pstack/` folder, its harness-tree generator `scripts/generate-pstack-harness-trees.mjs`, and the four cursor-team-kit skills that pstack calls (`deslop`, `verify-this`, `control-ui`, `control-cli`) |
 | `layer/NNNN-*.patch` | Our changes, applied in name order. Each is one change, made with `git format-patch`, and opens with its reason and its evidence |
 
-The build applies the layer to `upstream/`, then runs upstream's own generator, which the layer points at this stack. The generator does what it does for upstream's Claude Code tree (it copies the skills, agents and guide, rewrites links to files the tree leaves out, checks skill names and dangling links, and writes the manifests), with one difference: there is no adapter for a session to read. Two build inputs, both in the layer and neither copied into the tree, rewrite the skills themselves:
+The build applies the layer to `upstream/`, then runs upstream's own generator, which the layer points at this stack. The generator does what it does for upstream's Claude Code tree (it copies the skills and agents, leaves out the guide, the README and the Cursor-only skills, rewrites links to files the tree leaves out, checks skill names and dangling links, and writes the manifests), with one difference: there is no adapter for a session to read. Two build inputs, both in the layer and neither copied into the tree, rewrite the skills themselves:
 
 - `pstack/docs/harness/montroop.mjs`: ordered rules from each Cursor name or sentence to what a Montroop Claude Code session runs, and the list of Cursor names that must not survive.
 - `pstack/rules/pstack-models.md`: the model and effort for each role, written into every skill that names the role.
@@ -43,6 +43,10 @@ Each commit is one change, and its message is the change's header:
 
 - the subject, as `type(pstack): what the change does`;
 - the reason in plain terms: what upstream does, why it does not work or is not good enough here, what the change does instead;
-- `Evidence:` the lab measurement behind it (wave, scenarios, step ids, before and after at n of at least 3 on Opus 5.5 at effort high), or, for a change needed only for correctness (a path, a name, a missing dependency), the failure it fixes.
+- `Evidence:` one of:
+  - the lab measurement behind it (wave, scenarios, step ids, before and after at n of at least 3 on Opus 5.5 at effort high);
+  - for a change needed only for correctness (a path, a name, a missing dependency), the failure it fixes;
+  - for a scope change (what this stack does or leaves out, such as no CI watching), that it is one and why;
+  - for a change still being measured, the baseline failure it targets and `Pending:` with what will be measured.
 
-A change with no evidence does not go in. A change whose evidence stops holding after a pull comes out.
+A change with no evidence does not go in. A change whose evidence stops holding, after a pull or after its pending measurement, comes out. Changes may build on each other, so `--without` leaves out only a change that later changes do not touch.

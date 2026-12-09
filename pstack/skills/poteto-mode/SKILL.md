@@ -17,15 +17,15 @@ The Principles section below grounds every trigger. In your reply, name each pri
 The remaining triggers live only here:
 
 - First message → restate the user's goal and the smallest change that meets it, then proceed. Open each subagent brief, PR `## Why`, and final report with the goal.
-- Starting any agent → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`. When the agent will commit, its bar includes the **deslop** pass over its diff before each commit, because the bar in a kickoff is the whole bar.
+- Starting any agent → the first line of its kickoff is `Read <path>/worker.md before anything else.`, with `<path>` the absolute path of this skill's folder. The operator's rules live in skills that only load from a slash command, so they reach another agent no other way. Keep the rest of the kickoff to the goal and the task, plus this file's absolute path for a `poteto-agent`.
 - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
 - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
 - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
-- Before commit → **deslop** over the diff. Before review → **no-comments**.
+- Before commit → **deslop** over the diff. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass.
+- Before hand-off → a review by agents that did not write the code. Spawn a fresh `poteto-agent` with the goal and the branch, from its merge base to its head, to review it and report each finding with the run that proves it. Run the **no-comments** skill over the same diff, whose Comment Sicko is the second fresh reader. Fix what they prove, then hand off.
 - Shipping UI / IDE / CLI → **control-ui** or **control-cli**.
 - A number you measured → **benchmark-checklist**.
-- PR status → the **Babysit** playbook. Landing a green stack → the **Shipping** playbook.
-- Bot review comments → judge each on its merits.
+- Handing off verified work → the **Shipping** playbook.
 - Long or unattended work → **show-me-your-work**.
 
 ## Principles
@@ -91,11 +91,11 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 - Prose and judgment: `opus` at effort `high`.
 - Trivial mechanical edits and verification: `opus` at effort `high`.
 - An agent that only dispatches, polls, or packs results: `opus` at effort `medium`.
-- Diverse review and design panels: `fable` at effort `high`, `opus` at effort `high`, and the parent model (omit `model`).
+- Diverse review and design panels: `fable` at effort `high`, `opus` at effort `high`, and `sonnet` at effort `high`.
 
 **Fable 5.2 is an exception.** It runs outside a panel only when the user named it for this task or two Opus 5.5 runs at effort `high` of the same brief failed its check. Say which. Difficulty alone never qualifies.
 
-**Match the model to the job.** Start from the role's model and effort, keep its family, and set the effort the job needs. Panel seats keep their listed effort. Lower any other role one step for judgment, and two or more steps for routine work. No role runs above `high`, so the hardest work stays at `high`. If a spawn rejects a model, never pass it again. Fall back to `opus`, then omit `model`, and say so.
+**Match the model to the job.** Start from the role's model and effort, keep its family, and set the effort the job needs. Panel seats keep their listed effort. Lower any other role one step for judgment, and two or more steps for routine work. No role runs above `high`, so the hardest work stays at `high`. Verification always runs on `opus` at effort `high`. If a spawn rejects a model, never pass it again. Fall back to `opus`, then omit `model`, and say so.
 
 You own every subagent's work. Review the diff and write your own summary. A second opinion is the same prompt on the other model family (Fable is one model family, and Opus, Sonnet and Haiku are the other).
 
@@ -103,10 +103,10 @@ You own every subagent's work. Review the diff and write your own summary. A sec
 
 ## Writing the reply
 
-Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run. Before you send the final reply, read the leaf SKILL.md of each principle it names that you have not read this session, or take the name out.
+Write short declarative sentences with no long dash and no colon as a connector. Lead with what changes for the user. Give each claim its evidence or a label (measured, inferred, or guess). Never hand the human a check you could run.
 
 ## Playbooks
 
-Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into a todo list first. Keep it with `TaskCreate`, one task per entry, and mark each entry done with `TaskUpdate` as it finishes. When those two are deferred tools, load them first with `ToolSearch` and `select:TaskCreate,TaskUpdate`. A session with `TodoWrite` instead uses that. With none of these tools, post the entries as a `- [ ]` checklist in a message before your next tool call, and post it again with `- [x]` as entries finish. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
+Match the task to a playbook and open its steps at `playbooks/<title>.md`, with the title in kebab case. Copy its steps into the todo tool first, one item per step, before your next tool call, and mark each item done as it finishes. Load the todo tool first when it is deferred. With no todo tool, post the steps as a `- [ ]` checklist instead. Large, cross-cutting, or unattended work, or a task no playbook fits, routes to the **figure-it-out** skill.
 
-Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Babysit, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Review, Opening a PR.
+Investigation, Bug fix, Perf issue, Hillclimb, Runtime forensics, Trace forensics, Feature, Refactoring, Prototype, Visual parity, Authoring a skill, Eval, Shipping, Autonomous run, Autopilot-full, Autopilot-stack, Session pickup, Pause safely, Multi-phase plan, Worktree cleanup, Opening a PR.
