@@ -1,0 +1,22 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): the reviewer adds a security pass when the diff reaches
+ a security boundary
+
+---
+ pstack/skills/poteto-mode/SKILL.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index 218022e..1199a94 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -22,7 +22,7 @@ The remaining triggers live only here:
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+ - Before commit → `/deslop` from the `cursor-team-kit` plugin. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass.
+-- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run the **no-comments** skill over the branch's diff, from its merge base to its head, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one. Fix what it proves and rerun those runs yourself; spawn another fresh pass only when a fix changed behaviour. Then hand off.
++- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run the **no-comments** skill over the branch's diff, from its merge base to its head, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves and rerun those runs yourself; spawn another fresh pass only when a fix changed behaviour. Then hand off.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+ - Handing off verified work → the **Shipping** playbook.
