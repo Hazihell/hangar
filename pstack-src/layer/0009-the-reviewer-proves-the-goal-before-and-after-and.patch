@@ -1,0 +1,49 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): the reviewer proves the goal before and after, and
+ risky diffs get interrogate first
+
+Why: proof of what a branch does was optional. The control-ui skill keeps
+before/after captures only when someone asks for proof, verify-this only runs
+on request, and the PR's Verification section names no evidence. Pull requests
+that changed what a user sees reached review with no screenshots of the change.
+
+Who gathers it: the fresh reviewer, in the run it already makes. It already
+runs the parent against the head, so the proof costs little more than the
+review. An author's own capture is weaker evidence: in one audited run the
+author's after-capture showed a not-found page taking 8985 ms and did not flag
+it, with no base number to compare; the reviewer ran both sides (1499 ms on the
+parent, 12089 ms on the head) and failed the branch. A separate verify-this
+pass after the review repeats the same runs, and a second verdict scale lets a
+VERIFIED claim read as a pass on top of a failed review, so there is one scale:
+a promised change not shown working fails, an unsettled result passes with a
+note.
+
+Claims come from the goal, not the diff: a list built from the diff proves
+what the code does, not what was asked.
+
+Interrogate runs only where one reviewer's blind spot is costly and hard to
+undo: deleting or migrating stored data, and money or tax amounts. Access
+checks stay with the reviewer's security pass. A standing multi-model review on
+every branch roughly doubles review cost with no measured gain.
+
+Evidence: audit of four real runs (one reviewer FAIL caught a real bug;
+verify-this never used; screenshots inconsistent and absent from PR bodies).
+Not yet measured: catch rate of the narrowed interrogate step.
+---
+ pstack/skills/poteto-mode/SKILL.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index 146bcdd..56ed794 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -22,7 +22,7 @@ The remaining triggers live only here:
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+ - Before commit → `/deslop` from the `cursor-team-kit` plugin. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass. Open the skill and follow it on each pass: reading the diff over yourself is not the pass, so do not mark the step done on that.
+-- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run the **no-comments** skill over the branch's diff, from its merge base to its head, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves and rerun those runs yourself; spawn another fresh pass only when a fix changed behaviour. Then hand off.
++- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run the **no-comments** skill over the branch's diff, from its merge base to its head, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. When the diff deletes or migrates stored data, or changes how money or tax amounts are computed, run **interrogate** over the branch next and fix what it proves; these are the changes where one reviewer's blind spot costs the most. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one, and it proves the goal in the same run: it lists each thing the task promised, taken from the goal rather than the diff (a change the diff makes that nobody asked for gets its own row), runs each one with the same script on the parent commit and on the head, and returns a table of claim, before, after and verdict, with a before/after screenshot pair for each change a user can see. A promised change it cannot show working fails the review; a result it cannot settle passes with a note saying why. When the parent cannot recreate the before (live data, a one-way migration, deleted data), capture it yourself before you write code, and the table marks that row as captured by the author. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves and rerun those runs yourself, its proof script unchanged; spawn another fresh pass only when a fix changed behaviour, and editing that script counts as a change in behaviour. Put its table in the PR's `## Verification` and check that every promised item has a row: the screenshot pair of the main visible change goes in the body, the other pairs in a PR comment, each captioned with the commit it shows. Then hand off.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+ - Handing off verified work → the **Shipping** playbook.
