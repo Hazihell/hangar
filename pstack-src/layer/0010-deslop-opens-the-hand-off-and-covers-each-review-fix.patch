@@ -1,0 +1,41 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: fix(pstack): deslop opens the hand-off and covers each review fix
+
+Why: the lead ran deslop once, on its first commit, and never again. The
+Before commit rule names it, but the hand-off sequence (no-comments, then the
+reviewer, then "fix what it proves and rerun") never sends the lead back to
+it, and a todo item for it is ticked once and stays done. Review fixes and
+second rounds shipped without a pass. No-comments, which has a fixed place in
+that sequence, ran in every round.
+
+This change makes deslop the first hand-off step, over the branch's diff from
+its merge base to its head, so it reruns on each hand-off like no-comments
+does; puts it in the reviewer-fix step; and has the lead state each pass's
+result in one line, so a skipped pass is visible and an audit can count it.
+The per-commit rule stays as upstream wrote it.
+
+Evidence: audit of six real branch runs: each ran deslop once, on its first
+implementation commit; 25 of 37 commits, mostly review fixes and second-round
+work with real code changes, had no pass before them.
+Pending: the share of commits with a deslop pass, and of hand-offs with the
+result line, over the next six branch runs.
+---
+ pstack/skills/poteto-mode/SKILL.md | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index 56ed794..b315c80 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -21,8 +21,8 @@ The remaining triggers live only here:
+ - A fork you could settle by running something → prototype it per `playbooks/prototype.md` instead of asking.
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+-- Before commit → `/deslop` from the `cursor-team-kit` plugin. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass. Open the skill and follow it on each pass: reading the diff over yourself is not the pass, so do not mark the step done on that.
+-- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run the **no-comments** skill over the branch's diff, from its merge base to its head, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. When the diff deletes or migrates stored data, or changes how money or tax amounts are computed, run **interrogate** over the branch next and fix what it proves; these are the changes where one reviewer's blind spot costs the most. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one, and it proves the goal in the same run: it lists each thing the task promised, taken from the goal rather than the diff (a change the diff makes that nobody asked for gets its own row), runs each one with the same script on the parent commit and on the head, and returns a table of claim, before, after and verdict, with a before/after screenshot pair for each change a user can see. A promised change it cannot show working fails the review; a result it cannot settle passes with a note saying why. When the parent cannot recreate the before (live data, a one-way migration, deleted data), capture it yourself before you write code, and the table marks that row as captured by the author. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves and rerun those runs yourself, its proof script unchanged; spawn another fresh pass only when a fix changed behaviour, and editing that script counts as a change in behaviour. Put its table in the PR's `## Verification` and check that every promised item has a row: the screenshot pair of the main visible change goes in the body, the other pairs in a PR comment, each captioned with the commit it shows. Then hand off.
++- Before commit → `/deslop` from the `cursor-team-kit` plugin. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass. Open the skill and follow it on each pass: reading the diff over yourself is not the pass, so do not mark the step done on that. Say each pass's result in one line before the commit: `deslop: N cuts (what they were)` or `deslop: nothing to cut`.
++- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run **deslop** over the branch's diff, from its merge base to its head, and commit its cuts: review fixes and later rounds add code after the first commits, so this pass runs at every hand-off. Then run the **no-comments** skill over the same diff, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. When the diff deletes or migrates stored data, or changes how money or tax amounts are computed, run **interrogate** over the branch next and fix what it proves; these are the changes where one reviewer's blind spot costs the most. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one, and it proves the goal in the same run: it lists each thing the task promised, taken from the goal rather than the diff (a change the diff makes that nobody asked for gets its own row), runs each one with the same script on the parent commit and on the head, and returns a table of claim, before, after and verdict, with a before/after screenshot pair for each change a user can see. A promised change it cannot show working fails the review; a result it cannot settle passes with a note saying why. When the parent cannot recreate the before (live data, a one-way migration, deleted data), capture it yourself before you write code, and the table marks that row as captured by the author. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves, run **deslop** over each fix before you commit it, and rerun those runs yourself, its proof script unchanged; spawn another fresh pass only when a fix changed behaviour, and editing that script counts as a change in behaviour. Put its table in the PR's `## Verification` and check that every promised item has a row: the screenshot pair of the main visible change goes in the body, the other pairs in a PR comment, each captioned with the commit it shows. Then hand off.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+ - Handing off verified work → the **Shipping** playbook.
