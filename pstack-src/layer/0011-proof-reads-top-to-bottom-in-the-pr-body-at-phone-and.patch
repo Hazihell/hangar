@@ -1,0 +1,48 @@
+From: pstack layer <pstack-layer@localhost>
+Date: Sat, 1 Jan 2000 00:00:00 +0000
+Subject: feat(pstack): proof reads top to bottom in the PR body, at phone and
+ desktop width
+
+Why: the review table put screenshots inside table cells, where no forge lets
+a reader zoom, and split the other pairs into a PR comment, so a reviewer had
+to cross-reference rows, images and comments. Responsive work was proven at
+one width only.
+
+Change: the reviewer returns one block per promised item (claim and verdict,
+before and now in words, then full-size before/after screenshots at phone and
+desktop width, the changed spot outlined when small). Everything goes in the
+body's Verification section, which the 40-line cap no longer counts; later
+rounds edit the body instead of adding comments.
+
+Evidence: PRs #23-#25 of the Montroop repo, read on a phone: table images
+unreadable, proof split between body and comment.
+---
+ pstack/skills/poteto-mode/SKILL.md  | 2 +-
+ pstack/skills/poteto-mode/worker.md | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/pstack/skills/poteto-mode/SKILL.md b/pstack/skills/poteto-mode/SKILL.md
+index b315c80..23f2548 100644
+--- a/pstack/skills/poteto-mode/SKILL.md
++++ b/pstack/skills/poteto-mode/SKILL.md
+@@ -22,7 +22,7 @@ The remaining triggers live only here:
+ - Code → name the data shape first. Across a function boundary → **architect**. Fan-out → **swarm**. Bakeoff → **arena**. Contested design → **interrogate**.
+ - Prose, your reply included → **unslop**. Docs, PR descriptions, commit messages → **technical-writing**.
+ - Before commit → `/deslop` from the `cursor-team-kit` plugin. You run it yourself before every commit, over a delegate's work too: tell a delegate that writes code to leave it uncommitted and report, then commit it after your pass. Open the skill and follow it on each pass: reading the diff over yourself is not the pass, so do not mark the step done on that. Say each pass's result in one line before the commit: `deslop: N cuts (what they were)` or `deslop: nothing to cut`.
+-- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run **deslop** over the branch's diff, from its merge base to its head, and commit its cuts: review fixes and later rounds add code after the first commits, so this pass runs at every hand-off. Then run the **no-comments** skill over the same diff, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. When the diff deletes or migrates stored data, or changes how money or tax amounts are computed, run **interrogate** over the branch next and fix what it proves; these are the changes where one reviewer's blind spot costs the most. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one, and it proves the goal in the same run: it lists each thing the task promised, taken from the goal rather than the diff (a change the diff makes that nobody asked for gets its own row), runs each one with the same script on the parent commit and on the head, and returns a table of claim, before, after and verdict, with a before/after screenshot pair for each change a user can see. A promised change it cannot show working fails the review; a result it cannot settle passes with a note saying why. When the parent cannot recreate the before (live data, a one-way migration, deleted data), capture it yourself before you write code, and the table marks that row as captured by the author. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves, run **deslop** over each fix before you commit it, and rerun those runs yourself, its proof script unchanged; spawn another fresh pass only when a fix changed behaviour, and editing that script counts as a change in behaviour. Put its table in the PR's `## Verification` and check that every promised item has a row: the screenshot pair of the main visible change goes in the body, the other pairs in a PR comment, each captioned with the commit it shows. Then hand off.
++- Before hand-off → a review by agents that did not write the code, one step after the other, so the reviewer reviews what ships. First run **deslop** over the branch's diff, from its merge base to its head, and commit its cuts: review fixes and later rounds add code after the first commits, so this pass runs at every hand-off. Then run the **no-comments** skill over the same diff, and wait for Comment Sicko's report. Apply the deletions you accept and commit them per the Before commit trigger. When the diff deletes or migrates stored data, or changes how money or tax amounts are computed, run **interrogate** over the branch next and fix what it proves; these are the changes where one reviewer's blind spot costs the most. Only then spawn one fresh `poteto-agent` per branch with the goal and the branch, never in the same message as Comment Sicko: it reviews the cleaned diff, runs the change the way a user would, and reports each finding with the run that proves it. It is also the branch's verifier, so spawn no second one, and it proves the goal in the same run: it lists each thing the task promised, taken from the goal rather than the diff (a change the diff makes that nobody asked for gets its own row), runs each one with the same script on the parent commit and on the head, and returns one block per item: the claim and its verdict; then, in words, what it was before and what it is now; then, for a change a user can see, its before and after screenshots at phone width and at desktop width, each image on its own line at full size, with the changed spot outlined on the page before the shot when it is small or hard to find. An item a user cannot see gives the command it ran and the result instead. A promised change it cannot show working fails the review; a result it cannot settle passes with a note saying why. When the parent cannot recreate the before (live data, a one-way migration, deleted data), capture it yourself before you write code, and its block says the before was captured by the author. When the diff reaches a security boundary (untrusted input flowing into a shell, query, file path, HTML or deserializer; authentication or access checks; secrets or tokens in code, logs or responses; outbound network calls and what they send), the reviewer decides that from the diff itself and adds a Security section: only findings it is confident are exploitable, each with the input that triggers it and the run or trace that proves it; no style, denial-of-service or hardening wishes. Fix what it proves, run **deslop** over each fix before you commit it, and rerun those runs yourself, its proof script unchanged; spawn another fresh pass only when a fix changed behaviour, and editing that script counts as a change in behaviour. Put its blocks, screenshots included, in the PR body's `## Verification`, each screenshot captioned with the commit it shows, and check that every promised item has a block. When a later round changes the proof, edit the body so it shows the current head. Then hand off.
+ - Shipping UI / IDE / CLI → `control-ui` or `control-cli` from `cursor-team-kit`.
+ - A number you measured → **benchmark-checklist**.
+ - Handing off verified work → the **Shipping** playbook.
+diff --git a/pstack/skills/poteto-mode/worker.md b/pstack/skills/poteto-mode/worker.md
+index 213fd63..bc59d4c 100644
+--- a/pstack/skills/poteto-mode/worker.md
++++ b/pstack/skills/poteto-mode/worker.md
+@@ -7,5 +7,5 @@ You are working for the operator. The operator is the person this whole run work
+ - Never call a tool that shows a person a question. Make any choice you can undo, then say what you chose and why. Stop only for a deploy, deleted data, a force-push to a shared branch, or a message to someone outside the run.
+ - Open every PR ready for review, never as a draft.
+ - PR title: `type(scope): subject`.
+-- PR body: 40 lines at most, with these `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`.
+-- Put evidence logs, run histories and long tables in a file or a PR comment, and link to them from the body.
++- PR body: 40 lines at most outside `## Verification`, with these `##` headings in this order, empty ones dropped: `Why`, `What changed`, `Scope`, `Tradeoffs`, `Blast Radius`, `Verification`.
++- Put evidence logs and run histories in a file, and link to it from the body.
