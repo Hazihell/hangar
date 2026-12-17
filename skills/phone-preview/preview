@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# preview: publish a local port to Roger's own Tailscale devices (his phone) as
+# https://<node>:<port>, through Montroop's userspace tailscaled. Only his
+# tailnet reaches it. Skill: ~/.agents/skills/phone-preview.
+set -uo pipefail
+S="$HOME/.local/share/montroop-tailscale/tailscaled.sock"
+T=$(ls -d "$HOME"/.local/opt/tailscale-*/tailscale 2>/dev/null | sort -V | tail -1)
+O="$HOME/.local/share/montroop-tailscale/previews"; mkdir -p "$O"
+MONTROOP=443
+ts() { "$T" --socket="$S" "$@"; }
+
+host() { ts status --json | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'; }
+published() { ts serve status --json | python3 -Ic 'import json,sys; d=json.load(sys.stdin) or {}; print(*sorted(d.get("TCP", {}), key=int))'; }
+
+# where the local server answers: IPv4 loopback when it listens on IPv4,
+# IPv6 loopback when only on IPv6, else the one address it is bound to
+backend() {
+  local p=$1 a
+  a=$(ss -ltnH "sport = :$p" | awk '{print $4}' | sed 's/%[^:]*:/:/; s/:[0-9]*$//' | sort -u)
+  [ -z "$a" ] && return 1
+  if grep -qxE '127\.0\.0\.1|0\.0\.0\.0|\*' <<<"$a"; then echo "http://127.0.0.1:$p"
+  elif grep -qxF '[::]' <<<"$a" || grep -qxF '[::1]' <<<"$a"; then echo "http://[::1]:$p"
+  else echo "http://$(head -1 <<<"$a"):$p"; fi
+}
+
+off() { ts serve --https="$1" off >/dev/null 2>&1; rm -f "$O/$1"; }
+
+# a preview whose server stopped is taken down
+prune() {
+  local p
+  for p in $(published); do
+    [ "$p" = "$MONTROOP" ] && continue
+    backend "$p" >/dev/null || { off "$p"; echo "closed $p: its server stopped" >&2; }
+  done
+}
+
+# what the phone gets, fetched over the tailnet from Windows (a tailnet device)
+probe() { /mnt/c/Windows/System32/curl.exe -s -o NUL -w '%{http_code}' --max-time 20 "$1" 2>/dev/null; }
+
+port_ok() {
+  [[ "$1" =~ ^[0-9]+$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ] || { echo "not a port: $1" >&2; exit 2; }
+  [ "$1" = "$MONTROOP" ] && { echo "port $MONTROOP is Montroop itself" >&2; exit 2; }
+  return 0
+}
+
+case "${1:-}" in
+  list|"")
+    prune; h=$(host); n=0
+    for p in $(published); do
+      [ "$p" = "$MONTROOP" ] && continue
+      echo "https://$h:$p  -> $(backend "$p")  by $(cat "$O/$p" 2>/dev/null || echo '?')"; n=$((n+1))
+    done
+    [ $n = 0 ] && echo "no previews open" ;;
+  off)
+    port_ok "${2:-}"; off "$2"; echo "closed $2" ;;
+  -h|--help|help)
+    echo "usage: preview <port> | preview off <port> | preview list" ;;
+  *)
+    p=$1; port_ok "$p"; prune
+    b=$(backend "$p") || { echo "nothing listens on port $p: start the server first" >&2; exit 1; }
+    ts serve --bg --https="$p" "$b" >/dev/null || { echo "tailscale serve failed for $p" >&2; exit 1; }
+    echo "${TROOP_AGENT:-?}" > "$O/$p"
+    url="https://$(host):$p/"
+    code=$(probe "$url")
+    echo "$url"
+    echo "phone sees: HTTP ${code:-000}"
+    case "$code" in
+      2*|3*) ;;
+      403|400) echo "the server rejects the host name: allow .ts.net in its dev config (Vite: __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=.ts.net)" >&2; exit 1 ;;
+      *) echo "check the server answers at $b" >&2; exit 1 ;;
+    esac ;;
+esac
